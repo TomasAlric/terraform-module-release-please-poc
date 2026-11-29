@@ -137,3 +137,16 @@ Ao portar os scripts desta POC para um módulo corporativo real, parametrize os 
    - Deve listar os hashes Git dos workflows/scripts de certificação do módulo alvo e os nomes exatos dos jobs obrigatórios da matriz de testes corporativos.
 4. **Caminhos permitidos em `scripts/release/candidate.cjs`**:
    - Atualmente restritos a `['CHANGELOG.md', '.release-please-manifest.json', 'README.md', 'versions.tf']`. Se o módulo possuir submódulos com `versions.tf` ou `README.md` próprios atualizados por `extra-files`, inclua-os na allowlist.
+
+---
+
+## 5. Modelo Operacional Corporativo RUN & BUILD e Comitê Semanal de Releases
+
+1. **Demandas RUN & BUILD**:
+   - **RUN**: Chamados, incidentes, bugs, correções e pequenas melhorias (`type: bug`, `type: fix`, `type: documentation`).
+   - **BUILD**: Novas funcionalidades e evolução dos módulos (`type: enhancement`, `type: documentation`).
+2. **Release Acumulativa e Comitê Semanal (Quinta-feira, ~1h)**:
+   - Mudanças ainda não aprovadas permanecem nas feature branches (fora da `main`) e portanto fora da release acumulativa.
+   - Mudanças aprovadas e certificadas são integradas na `main` ao longo da semana e acumuladas pelo Release Please em um único Release PR (`release-please--branches--main`).
+   - No comitê semanal de lançamento de tags (toda quinta-feira), os engenheiros apresentam seus PRs, o time revisa o Release PR acumulativo e seu certificado final, e aprova o merge protegido para publicação da versão estável.
+   - A homologação dedicada de múltiplos engenheiros simultâneos e adoção brownfield hospedada ocorrerá na **POC 02 (`abc-modules-ecs-cluster`)**, e a reutilização incremental de infraestrutura efêmera na **POC 03** (ver [Relatório Final de Fechamento](validation-report-final.md)).

@@ -44,10 +44,11 @@ bash scripts/certify/run-day2.sh v7.2.0 v7.2.1 PATCH false true /tmp/day2.json "
 
 ## 3. Documentação Completa
 
+- [Relatório Final de Fechamento da POC 01 (F01–F15, S2, S7, S9, H42–H45)](docs/validation-report-final.md)
 - [Guia de Adoção Brownfield em Módulos Existentes (Fase 3)](docs/brownfield-adoption.md)
 - [Revisão Independente e Hardening de Segurança (Fase 3)](docs/security-hardening.md)
 - [Guia de Integração Corporativa — EKS e ECS (Fase 3)](docs/corporate-integration-guide.md)
-- [Relatório Final de Homologação — Fase 3 (H35–H45)](docs/validation-report-phase-3.md)
+- [Relatório de Homologação — Fase 3 (H35–H45)](docs/validation-report-phase-3.md)
 - [Arquitetura e Evolução Corporativa (EKS/ECS)](docs/architecture.md)
 - [Release Version Preview](docs/release-version-preview.md)
 - [Release Candidate Management](docs/release-candidate-management.md)

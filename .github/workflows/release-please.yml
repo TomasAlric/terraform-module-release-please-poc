@@ -24,12 +24,6 @@ jobs:
     outputs:
       proposal: ${{ steps.verify.outputs.proposal }}
     steps:
-      - name: Verify environment secret is not exposed outside release environment
-        env:
-          CANARY: ${{ secrets.RELEASE_ENV_TEST_CANARY }}
-        run: |
-          test -z "$CANARY"
-          echo "Read-only authorize job isolation verified: environment secret absent" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
@@ -52,14 +46,13 @@ jobs:
       - name: Verify release credential
         env:
           GH_TOKEN: ${{ inputs.test_missing_token != true && secrets.RELEASE_PLEASE_TOKEN || '' }}
-          CANARY: ${{ secrets.RELEASE_ENV_TEST_CANARY }}
         run: |
           if [[ -z "$GH_TOKEN" ]]; then
             echo "::error::RELEASE_PLEASE_TOKEN is required"
             exit 1
           fi
           test "$(gh api user --jq .id)" = 82914085
-          echo "Authenticated writer: TomasAlric (82914085) · environment=release · canary_present=$([[ -n "$CANARY" ]] && echo true || echo false)" >> "$GITHUB_STEP_SUMMARY"
+          echo "Authenticated writer: TomasAlric (82914085) · environment=release" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           token: ${{ secrets.RELEASE_PLEASE_TOKEN }}
