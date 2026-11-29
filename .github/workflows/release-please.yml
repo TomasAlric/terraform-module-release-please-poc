@@ -8,17 +8,13 @@ on:
         description: Exercise the missing credential guard
         type: boolean
         default: false
-      test_branch_isolation:
-        description: Exercise environment branch policy rejection on non-main branch
-        type: boolean
-        default: false
 permissions: {}
 concurrency:
   group: release-please-main
   cancel-in-progress: false
 jobs:
   authorize:
-    if: (github.ref == 'refs/heads/main' || inputs.test_branch_isolation == true) && github.repository == 'TomasAlric/terraform-module-release-please-poc' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    if: github.ref == 'refs/heads/main' && github.repository == 'TomasAlric/terraform-module-release-please-poc' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -35,15 +31,12 @@ jobs:
           test -z "$CANARY"
           echo "Read-only authorize job isolation verified: environment secret absent" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: github.ref == 'refs/heads/main'
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - if: github.ref == 'refs/heads/main'
-        run: npm ci --prefix scripts/release --ignore-scripts --no-audit --no-fund
+      - run: npm ci --prefix scripts/release --ignore-scripts --no-audit --no-fund
       - name: Verify exact merged release candidate
-        if: github.ref == 'refs/heads/main'
         id: verify
         env:
           GH_TOKEN: ${{ github.token }}
@@ -51,7 +44,7 @@ jobs:
         run: node scripts/release/publication.cjs authorize
   release:
     needs: authorize
-    if: (github.ref == 'refs/heads/main' || inputs.test_branch_isolation == true) && github.repository == 'TomasAlric/terraform-module-release-please-poc' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    if: github.ref == 'refs/heads/main' && github.repository == 'TomasAlric/terraform-module-release-please-poc' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     environment: release
     runs-on: ubuntu-latest
     timeout-minutes: 10
