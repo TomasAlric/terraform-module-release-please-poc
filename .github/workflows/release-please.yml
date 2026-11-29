@@ -8,13 +8,17 @@ on:
         description: Exercise the missing credential guard
         type: boolean
         default: false
+      test_branch_isolation:
+        description: Exercise environment branch policy rejection on non-main branch
+        type: boolean
+        default: false
 permissions: {}
 concurrency:
   group: release-please-main
   cancel-in-progress: false
 jobs:
   authorize:
-    if: github.ref == 'refs/heads/main' && github.repository == 'TomasAlric/terraform-module-release-please-poc'
+    if: (github.ref == 'refs/heads/main' || inputs.test_branch_isolation == true) && github.repository == 'TomasAlric/terraform-module-release-please-poc' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -24,13 +28,22 @@ jobs:
     outputs:
       proposal: ${{ steps.verify.outputs.proposal }}
     steps:
+      - name: Verify environment secret is not exposed outside release environment
+        env:
+          CANARY: ${{ secrets.RELEASE_ENV_TEST_CANARY }}
+        run: |
+          test -z "$CANARY"
+          echo "Read-only authorize job isolation verified: environment secret absent" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.ref == 'refs/heads/main'
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - run: npm ci --prefix scripts/release --ignore-scripts --no-audit --no-fund
+      - if: github.ref == 'refs/heads/main'
+        run: npm ci --prefix scripts/release --ignore-scripts --no-audit --no-fund
       - name: Verify exact merged release candidate
+        if: github.ref == 'refs/heads/main'
         id: verify
         env:
           GH_TOKEN: ${{ github.token }}
@@ -38,20 +51,22 @@ jobs:
         run: node scripts/release/publication.cjs authorize
   release:
     needs: authorize
-    if: github.ref == 'refs/heads/main' && github.repository == 'TomasAlric/terraform-module-release-please-poc'
+    if: (github.ref == 'refs/heads/main' || inputs.test_branch_isolation == true) && github.repository == 'TomasAlric/terraform-module-release-please-poc' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    environment: release
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - name: Verify release credential
         env:
           GH_TOKEN: ${{ inputs.test_missing_token != true && secrets.RELEASE_PLEASE_TOKEN || '' }}
+          CANARY: ${{ secrets.RELEASE_ENV_TEST_CANARY }}
         run: |
           if [[ -z "$GH_TOKEN" ]]; then
             echo "::error::RELEASE_PLEASE_TOKEN is required"
             exit 1
           fi
           test "$(gh api user --jq .id)" = 82914085
-          echo "Authenticated writer: TomasAlric (82914085)" >> "$GITHUB_STEP_SUMMARY"
+          echo "Authenticated writer: TomasAlric (82914085) · environment=release · canary_present=$([[ -n "$CANARY" ]] && echo true || echo false)" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           token: ${{ secrets.RELEASE_PLEASE_TOKEN }}
