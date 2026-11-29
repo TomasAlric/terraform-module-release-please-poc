@@ -3,6 +3,7 @@ import ast
 import functools
 import json
 from pathlib import Path
+import re
 import sys
 from unittest.mock import patch
 
@@ -23,7 +24,8 @@ assert control["result"] == "success"
 
 for case in ("cancelled", "failed", "other workflow", "other head", "other attempt",
              "missing job", "incomplete evidence", "marker outside gate", "other metadata",
-             "stale candidate ref", "reused evidence", "unreviewed policy"):
+             "title fix to feat", "title feat to feat!", "body breaking change",
+             "stale metadata digest", "stale candidate ref", "reused evidence", "unreviewed policy"):
     def replay(*args):
         value = command(*args)
         if args[:2] == ("git", "rev-parse") and case == "unreviewed policy" and args[2].endswith(":scripts/certify.sh"):
@@ -40,8 +42,15 @@ for case in ("cancelled", "failed", "other workflow", "other head", "other attem
                     run["head_sha"] = "0" * 40
             if "jobs" in data and case == "missing job":
                 data["jobs"] = [j for j in data["jobs"] if j["name"] != "Terraform Contract Tests"]
-            if "merged_at" in data and case == "other metadata":
-                data["body"] += "\nupdated metadata"
+            if "merged_at" in data:
+                if case == "other metadata":
+                    data["body"] = (data.get("body") or "") + "\nupdated metadata"
+                elif case == "title fix to feat":
+                    data["title"] = "feat: escalate patch to minor without new head sha"
+                elif case == "title feat to feat!":
+                    data["title"] = "feat!: escalate to breaking major without new head sha"
+                elif case == "body breaking change":
+                    data["body"] = (data.get("body") or "") + "\n\nBREAKING CHANGE: unauthorized contract removal"
             return json.dumps(data)
         if args[:3] == ("gh", "run", "view"):
             if case == "incomplete evidence":
@@ -52,6 +61,8 @@ for case in ("cancelled", "failed", "other workflow", "other head", "other attem
                 return value.replace('"attempt":"1"', '"attempt":"0"')
             if case == "reused evidence":
                 return value.replace('"reused":false', '"reused":true')
+            if case == "stale metadata digest":
+                return re.sub(r'"metadata_digest":"[0-9a-f]{64}"', '"metadata_digest":"' + ("f" * 64) + '"', value)
         if args[:2] == ("git", "ls-remote") and case == "stale candidate ref":
             return ""
         return value
