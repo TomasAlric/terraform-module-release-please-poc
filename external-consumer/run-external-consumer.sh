@@ -14,9 +14,9 @@ CONSUMER_COMMIT_SHA="$(git -C "$CONSUMER_REPO_ROOT" rev-parse HEAD)"
 
 WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/ecs-ext-consumer-XXXXXX")"
 RESULT="FAIL"
-IDEMPOTENCY="PASS"
+IDEMPOTENCY="NOT_EXECUTED"
 CLEANUP="PASS"
-CRITICAL_PRESERVATION="PASS"
+CRITICAL_PRESERVATION="NOT_EXECUTED"
 FAILURE_REASON=""
 ORIGIN_COMMIT_SHA=""
 ORIGIN_TREE_SHA=""
@@ -37,6 +37,13 @@ cleanup() {
     if [[ "$rem" != "0" ]]; then
       if (cd "$WORK_DIR" && terraform destroy -auto-approve -input=false -no-color >/dev/null 2>&1); then
         rem="$(jq '.resources | length' "$WORK_DIR/terraform.tfstate" 2>/dev/null || echo 1)"
+      fi
+    fi
+    if [[ "$rem" != "0" ]]; then
+      write_tf "$ORIGIN_REF"
+      if terraform -chdir="$WORK_DIR" init -input=false -no-color >/dev/null 2>&1 &&
+         terraform -chdir="$WORK_DIR" destroy -auto-approve -input=false -no-color >/dev/null 2>&1; then
+        rem="$(jq '.resources | length' "$WORK_DIR/terraform.tfstate")"
       fi
     fi
     if [[ "$rem" != "0" ]]; then
@@ -238,6 +245,8 @@ echo "$post_outputs" | jq -e '
   .cluster.value.tags.environment == "test"
 ' >/dev/null
 
+CRITICAL_PRESERVATION="PASS"
+
 # 4. Post-upgrade idempotency
 idemp_rc=0
 terraform -chdir="$WORK_DIR" plan -detailed-exitcode -input=false -no-color >/dev/null || idemp_rc=$?
@@ -246,6 +255,8 @@ if [[ "$idemp_rc" -ne 0 ]]; then
   FAILURE_REASON="External consumer post-upgrade idempotency plan exited with $idemp_rc"
   exit 1
 fi
+
+IDEMPOTENCY="PASS"
 
 # 5. Cleanup
 terraform -chdir="$WORK_DIR" destroy -auto-approve -input=false -no-color >/dev/null
