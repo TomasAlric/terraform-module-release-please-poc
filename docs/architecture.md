@@ -28,7 +28,7 @@ flowchart TD
 
 O CI separa estritamente a execução de código do PR das operações de escrita no GitHub:
 
-1. **Ausência de PAT no CI de PR**: O secret `RELEASE_PLEASE_TOKEN` **nunca** é referenciado em `.github/workflows/ci.yml`. Ele permanece restrito ao job `release` de `.github/workflows/release-please.yml` em `refs/heads/main`.
+1. **Ausência de PAT no CI de PR e isolamento no Environment `release`**: O secret `RELEASE_PLEASE_TOKEN` **nunca** é referenciado em `.github/workflows/ci.yml`, `candidate.yml` ou `certification-comment.yml`. Ele reside exclusivamente no **GitHub Environment `release`** (com deployment branch policy restrita a `main`, sem cópia em Repository Secrets) e é vinculado apenas ao job `release` de `.github/workflows/release-please.yml` em `refs/heads/main`.
 2. **Jobs privilegiados no CI (`prepare-candidate` e `publish-comment`)**:
    - Fazem checkout explícito de `refs/heads/main` (código confiável já homologado).
    - O job `prepare-candidate` busca os commits do PR apenas como objetos Git (`git fetch`), calcula a previsão com `scripts/release/preview.cjs`, cria a referência candidata imutável com `scripts/release/rc.cjs` e publica o comentário inicial via `GITHUB_TOKEN` efêmero com permissões restritas ao job (`contents: write`, `pull-requests: write`).
@@ -42,6 +42,7 @@ O CI separa estritamente a execução de código do PR das operações de escrit
 
 ## 3. Documentação detalhada das Fases 1, 2 e 3
 
+- [Relatório Final de Fechamento da POC 01 (F01–F15)](validation-report-final.md)
 - [Guia de Adoção Brownfield em Módulos Existentes (Fase 3)](brownfield-adoption.md)
 - [Revisão Independente e Hardening de Segurança (Fase 3)](security-hardening.md)
 - [Guia de Integração Corporativa — EKS e ECS (Fase 3)](corporate-integration-guide.md)
