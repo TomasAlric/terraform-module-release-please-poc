@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "repository": "example-org/modules-eks",
+  "kind": "github-release",
+  "tag": "REPLACE_WITH_INVENTORIED_TAG",
+  "version": "REPLACE_WITH_PUBLISHED_VERSION",
+  "commit": "REPLACE_WITH_GIT_COMMIT",
+  "tree": "REPLACE_WITH_GIT_TREE",
+  "release_id": null,
+  "latest": null
+}

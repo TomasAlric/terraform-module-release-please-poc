@@ -1,0 +1,35 @@
+name: Terraform Release
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      recovery_run_id:
+        description: Original certification run for recovery
+        type: string
+      recovery_attempt:
+        description: Original certification attempt for recovery
+        type: string
+permissions: {}
+concurrency:
+  group: terraform-release-${{ github.repository }}-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      actions: read
+      checks: read
+      pull-requests: read
+    uses: example-org/reusable-workflows-containers-products/.github/workflows/terraform-release.yml@0000000000000000000000000000000000000000
+    with:
+      target_branch: main
+      kit_repository: example-org/reusable-workflows-containers-products
+      kit_revision: '0000000000000000000000000000000000000000'
+      kit_private: true
+      recovery_run_id: ${{ inputs.recovery_run_id || '' }}
+      recovery_attempt: ${{ inputs.recovery_attempt || '' }}
+    secrets:
+      RELEASE_PLEASE_TOKEN: ${{ secrets.RELEASE_PLEASE_TOKEN }}
+      KIT_READ_TOKEN: ${{ secrets.KIT_READ_TOKEN }}

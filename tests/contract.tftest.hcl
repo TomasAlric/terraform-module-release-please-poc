@@ -1,11 +1,11 @@
 variables {
-  cluster_name = "poc"
+  cluster_name = "reference"
 }
 
 run "defaults" {
   command = plan
   assert {
-    condition     = output.cluster.name == "poc" && output.cluster.version == "1.31" && output.cluster.bottlerocket_version == "1.24.0" && output.cluster.architecture == "x86_64" && output.cluster.capacity_type == "ON_DEMAND" && length(output.cluster.addons) == 0 && length(output.cluster.tags) == 0
+    condition     = output.cluster.name == "reference" && output.cluster.version == "1.31" && output.cluster.bottlerocket_version == "1.24.0" && output.cluster.architecture == "x86_64" && output.cluster.capacity_type == "ON_DEMAND" && length(output.cluster.addons) == 0 && length(output.cluster.tags) == 0
     error_message = "O contrato default mudou."
   }
 }
@@ -19,12 +19,12 @@ run "custom_contract" {
     architecture         = "arm64"
     capacity_model       = "SPOT"
     addons               = { dns = "v1" }
-    addon_channels       = { dns = "lab" }
-    addon_owners         = { dns = "lab" }
-    tags                 = { env = "poc" }
+    addon_channels       = { dns = "custom" }
+    addon_owners         = { dns = "custom" }
+    tags                 = { env = "reference" }
   }
   assert {
-    condition     = output.cluster.addon_channels["dns"] == "lab" && output.cluster.addon_owners["dns"] == "lab" && output.cluster.name == "custom" && output.cluster.version == "1.32" && output.cluster.bottlerocket_version == "1.25.0" && output.cluster.architecture == "arm64" && output.cluster.capacity_type == "SPOT" && output.cluster.addons == tomap({ dns = "v1" }) && output.cluster.tags == tomap({ env = "poc" })
+    condition     = output.cluster.addon_channels["dns"] == "custom" && output.cluster.addon_owners["dns"] == "custom" && output.cluster.name == "custom" && output.cluster.version == "1.32" && output.cluster.bottlerocket_version == "1.25.0" && output.cluster.architecture == "arm64" && output.cluster.capacity_type == "SPOT" && output.cluster.addons == tomap({ dns = "v1" }) && output.cluster.tags == tomap({ env = "reference" })
     error_message = "A configuração aplicada diverge dos inputs."
   }
 }
@@ -80,9 +80,9 @@ run "invalid_addons" {
 run "invalid_tags" {
   command = plan
   variables {
-    addon_channels = { dns = "lab" }
-    addon_owners   = { dns = "lab" }
-    tags           = { "" = "lab" }
+    addon_channels = { dns = "custom" }
+    addon_owners   = { dns = "custom" }
+    tags           = { "" = "custom" }
   }
   expect_failures = [var.tags]
 }
@@ -90,7 +90,7 @@ run "invalid_tags" {
 run "invalid_trailing_hyphen" {
   command = plan
   variables {
-    cluster_name = "poc-"
+    cluster_name = "reference-"
   }
   expect_failures = [var.cluster_name]
 }

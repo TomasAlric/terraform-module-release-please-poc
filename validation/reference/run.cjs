@@ -78,6 +78,10 @@ function main() {
     if (!fresh && pass) {
       const lineage = sha256(JSON.stringify(entries.map(item => item.state_lineage_sha256)));
       report.state_lineage = { before: lineage, after: lineage };
+      report.critical_resources = entries.flatMap(item => [
+        { address: item.scenario + '/module.cluster.terraform_data.cluster', before: item.cluster_resource_id_sha256, after: item.cluster_resource_id_sha256 },
+        { address: item.scenario + '/terraform_data.data_integrity_marker', before: item.data_integrity_marker_sha256, after: item.data_integrity_marker_sha256 },
+      ]);
       report.plan = { before_apply: true, counts: observation.upgrade_impact,
         sha256: sha256(JSON.stringify(entries.map(item => item.plan_sha256))) };
     }

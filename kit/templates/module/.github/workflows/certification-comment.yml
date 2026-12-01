@@ -1,0 +1,32 @@
+name: Terraform Certification Report
+on:
+  workflow_run:
+    workflows: [Terraform CI]
+    types: [completed]
+permissions: {}
+jobs:
+  report:
+    if: github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: write
+      actions: read
+      checks: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - id: kit
+        uses: example-org/reusable-workflows-containers-products/.github/actions/load-terraform-release@0000000000000000000000000000000000000000
+      - run: node "$KIT_DIR/release/workflow.cjs" report
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KIT_DIR: ${{ steps.kit.outputs.directory }}
+          KIT_REVISION: ${{ steps.kit.outputs.revision }}
+          KIT_REPOSITORY: ${{ steps.kit.outputs.repository }}
+          TRUSTED_BASE: ${{ github.sha }}

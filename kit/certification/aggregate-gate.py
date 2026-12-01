@@ -66,6 +66,13 @@ def evaluate(request, results, artifact_name):
             lineage = report.get("state_lineage", {})
             if not is_digest(lineage.get("before")) or lineage.get("before") != lineage.get("after"):
                 errors.append(f"{key}: state lineage changed or was not verified.")
+        if "critical_preservation" in case["required"]:
+            resources = report.get("critical_resources", [])
+            if not isinstance(resources, list) or not resources or any(
+                not isinstance(item, dict) or not item.get("address") or not is_digest(item.get("before")) or
+                item.get("before") != item.get("after") for item in resources
+            ):
+                errors.append(f"{key}: critical resource identities changed or were not verified.")
         if "plan_policy" in case["required"]:
             impact = report.get("plan", {}).get("counts", {})
             if set(impact) != set(COUNT_KEYS) or any(type(n) is not int or n < 0 for n in impact.values()):
@@ -86,7 +93,8 @@ def evaluate(request, results, artifact_name):
                 errors.append(f"{key}: no verified empty inventory after destroy.")
         elif cleanup_status == "RETAINED":
             if not request["allow_retention"] or request["release_pr"] or case["parameters"].get("keep_cluster") is not True or not (
-                is_digest(cleanup.get("inventory_sha256")) and cleanup.get("janitor_reference") and cleanup.get("authorization")
+                is_digest(cleanup.get("inventory_sha256")) and cleanup.get("janitor_reference") and cleanup.get("authorization") and
+                cleanup["authorization"] == case["parameters"].get("retention_authorization")
             ):
                 errors.append(f"{key}: retention is not authorized for this certification.")
         elif cleanup_status != "NOT_APPLICABLE" or case["parameters"].get("provisions") is not False:

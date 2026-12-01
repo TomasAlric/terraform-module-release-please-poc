@@ -1,4 +1,4 @@
-name: Report hosted certification
+name: Terraform Certification Report
 on:
   workflow_run:
     workflows: [Terraform CI]
@@ -8,16 +8,22 @@ jobs:
   report:
     if: github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 5
     permissions:
       contents: read
-      pull-requests: write
+      pull-requests: read
+      issues: write
       actions: read
+      checks: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ github.sha }}
+          fetch-depth: 0
           persist-credentials: false
-      - run: node scripts/release/comment.cjs completed
+      - run: npm ci --prefix kit/release --ignore-scripts --no-audit --no-fund
+      - run: node kit/release/workflow.cjs report
         env:
           GH_TOKEN: ${{ github.token }}
+          TRUSTED_BASE: ${{ github.sha }}
+          KIT_REVISION: ${{ github.sha }}

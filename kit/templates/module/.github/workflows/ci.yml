@@ -1,0 +1,116 @@
+name: Terraform CI
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize, edited, ready_for_review]
+permissions: {}
+concurrency:
+  group: terraform-certification-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  prepare-candidate:
+    name: Release Version Preview & Candidate
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      request: ${{ steps.prepare.outputs.request }}
+      terraform_version: ${{ steps.prepare.outputs.terraform_version }}
+    steps:
+      - name: Checkout protected base
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - id: kit
+        uses: example-org/reusable-workflows-containers-products/.github/actions/load-terraform-release@0000000000000000000000000000000000000000
+      - name: Verify and describe the immutable candidate
+        id: prepare
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KIT_DIR: ${{ steps.kit.outputs.directory }}
+          KIT_REVISION: ${{ steps.kit.outputs.revision }}
+          KIT_REPOSITORY: ${{ steps.kit.outputs.repository }}
+          TRUSTED_BASE: ${{ github.event.pull_request.base.sha }}
+        run: node "$KIT_DIR/release/workflow.cjs" prepare
+
+  corporate-tests:
+    name: Corporate Terraform tests
+    needs: prepare-candidate
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    outputs:
+      reports: ${{ steps.collect.outputs.reports }}
+    steps:
+      - name: Checkout the protected adapter and test caller
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+      - id: kit
+        uses: example-org/reusable-workflows-containers-products/.github/actions/load-terraform-release@0000000000000000000000000000000000000000
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e
+        with:
+          terraform_version: ${{ needs.prepare-candidate.outputs.terraform_version }}
+          terraform_wrapper: false
+      - name: Execute the approved module test adapter
+        env:
+          REQUEST: ${{ needs.prepare-candidate.outputs.request }}
+          KIT_DIR: ${{ steps.kit.outputs.directory }}
+        run: |
+          printf '%s\n' "$REQUEST" > "$RUNNER_TEMP/request.json"
+          adapter="$(jq -er '.adapter | select(. == "eks" or . == "ecs")' "$RUNNER_TEMP/request.json")"
+          bash ".release/adapters/$adapter.sh" "$KIT_DIR" "$RUNNER_TEMP/request.json" cluster "$RUNNER_TEMP/report.json"
+      - name: Collect the executed scenario report
+        id: collect
+        if: always()
+        run: |
+          if [[ -s "$RUNNER_TEMP/report.json" ]]; then
+            echo "reports=$(jq -c '.' "$RUNNER_TEMP/report.json")" >> "$GITHUB_OUTPUT"
+          fi
+
+  gate:
+    name: Terraform certification
+    needs: [prepare-candidate, corporate-tests]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Checkout protected base
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - id: kit
+        uses: example-org/reusable-workflows-containers-products/.github/actions/load-terraform-release@0000000000000000000000000000000000000000
+      - name: Evaluate Infrastructure Certification Gate
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KIT_DIR: ${{ steps.kit.outputs.directory }}
+          KIT_REVISION: ${{ steps.kit.outputs.revision }}
+          KIT_REPOSITORY: ${{ steps.kit.outputs.repository }}
+          TRUSTED_BASE: ${{ github.event.pull_request.base.sha }}
+          REQUEST: ${{ needs.prepare-candidate.outputs.request }}
+          CERTIFICATION_RESULTS: >-
+            {"prepare":${{ toJSON(needs.prepare-candidate.result) }},"jobs":{
+              "Corporate Terraform tests":{"result":${{ toJSON(needs.corporate-tests.result) }},"reports":${{ needs.corporate-tests.outputs.reports || '[]' }}}
+            }}
+        run: node "$KIT_DIR/release/workflow.cjs" gate
+      - name: Store certification evidence
+        if: always() && steps.gate.outputs.path != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ${{ steps.gate.outputs.name }}
+          path: ${{ steps.gate.outputs.path }}
+          if-no-files-found: error

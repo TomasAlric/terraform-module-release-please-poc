@@ -1,0 +1,53 @@
+{
+  "schema": 1,
+  "github": {
+    "server": "https://github.com",
+    "api": "https://api.github.com",
+    "graphql": "https://api.github.com/graphql",
+    "repository": "example-org/modules-eks"
+  },
+  "branch": "main",
+  "package_path": ".",
+  "changelog_path": "CHANGELOG.md",
+  "tag": {"include_v": true, "component": "", "separator": "-"},
+  "release_files": ["README.md", "versions.tf"],
+  "environment": "release",
+  "mode": "preview",
+  "publisher": {"id": 0, "login": "configure-release-publisher"},
+  "kit": {
+    "source": "shared",
+    "repository": "example-org/reusable-workflows-containers-products",
+    "revision": "0000000000000000000000000000000000000000"
+  },
+  "policy_version": 4,
+  "ci": {
+    "workflow_id": 0,
+    "path": ".github/workflows/ci.yml",
+    "integration_id": 15368,
+    "check": "Terraform certification",
+    "prepare_job": "Release Version Preview & Candidate",
+    "artifact_prefix": "terraform-certification",
+    "comment_author_id": 41898282
+  },
+  "certification": {
+    "adapter": "eks",
+    "terraform_version": "SET_THE_MODULE_TERRAFORM_VERSION",
+    "suite_revision": "configure-tested-suite-revision",
+    "allow_retention": false,
+    "policy_paths": [
+      ".github/workflows/candidate.yml",
+      ".github/workflows/certification-comment.yml",
+      ".github/workflows/release-please.yml",
+      ".release/adapters/eks.sh",
+      ".release/tests/run-eks.sh"
+    ],
+    "matrix": [
+      {
+        "id": "cluster",
+        "job": "Corporate Terraform tests",
+        "required": ["contracts", "fresh_installation", "upgrade", "plan_policy", "critical_preservation", "idempotency", "runtime"],
+        "parameters": {"provisions": true, "keep_cluster": false}
+      }
+    ]
+  }
+}

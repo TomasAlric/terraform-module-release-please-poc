@@ -3,198 +3,167 @@ on:
   pull_request:
     branches: [main]
     types: [opened, reopened, synchronize, edited, ready_for_review]
-permissions:
-  contents: read
+permissions: {}
 concurrency:
-  group: ci-${{ github.event.pull_request.number }}
+  group: terraform-certification-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 jobs:
   prepare-candidate:
     name: Release Version Preview & Candidate
-    if: github.repository == 'TomasAlric/terraform-module-release-please-poc'
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 8
     permissions:
       contents: read
       pull-requests: read
     outputs:
-      candidate_tag: ${{ steps.preview.outputs.candidate_tag }}
-      stable_tag: ${{ steps.preview.outputs.stable_tag }}
-      release_type: ${{ steps.preview.outputs.release_type }}
-      declared_breaking: ${{ steps.preview.outputs.declared_breaking }}
-      migration_doc_present: ${{ steps.preview.outputs.migration_doc_present }}
-      preview_json: ${{ steps.preview.outputs.preview_json }}
+      request: ${{ steps.prepare.outputs.request }}
+      terraform_version: ${{ steps.prepare.outputs.terraform_version }}
     steps:
-      - name: Checkout trusted main baseline
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Checkout protected base
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ github.event.pull_request.base.sha }}
-          fetch-depth: 0
           persist-credentials: false
-      - name: Fetch PR commits as Git objects without checkout
-        env:
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          TESTED_SHA: ${{ github.sha }}
-        run: |
-          git fetch --tags origin \
-            "+refs/heads/main:refs/remotes/origin/main" \
-            "+refs/pull/${PR_NUMBER}/head:refs/remotes/pull/head" \
-            "+refs/pull/${PR_NUMBER}/merge:refs/remotes/pull/merge" \
-            "$HEAD_SHA" "$TESTED_SHA"
-      - name: Install pinned Release Please library
-        run: npm ci --prefix scripts/release --ignore-scripts --no-audit --no-fund
-      - name: Calculate preview and verify the remote candidate
-        id: preview
+          fetch-depth: 0
+      - run: npm ci --prefix kit/release --ignore-scripts --no-audit --no-fund
+      - name: Verify and describe the immutable candidate
+        id: prepare
         env:
           GH_TOKEN: ${{ github.token }}
-          NODE_PATH: ${{ github.workspace }}/scripts/release/node_modules
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          PR_TITLE: ${{ github.event.pull_request.title }}
-          PR_BODY: ${{ github.event.pull_request.body }}
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          PR_HEAD_REF: ${{ github.head_ref }}
-          TESTED_SHA: ${{ github.sha }}
+          TRUSTED_BASE: ${{ github.event.pull_request.base.sha }}
+          KIT_REVISION: ${{ github.event.pull_request.base.sha }}
         run: |
-          node scripts/release/preview.cjs "$RUNNER_TEMP/preview.json"
-          ref="refs/tags/$(jq -r '.candidate_tag' "$RUNNER_TEMP/preview.json")"
-          expected="$(jq -r '.candidate_commit_sha' "$RUNNER_TEMP/preview.json")"
-          for attempt in {1..45}; do
-            actual="$(git ls-remote origin "$ref" | cut -f1)"
-            [[ -n "$actual" ]] && break
-            sleep 3
-          done
-          test "$actual" = "$expected"
-          {
-            echo "candidate_tag=$(jq -r '.candidate_tag' "$RUNNER_TEMP/preview.json")"
-            echo "stable_tag=$(jq -r '.current_stable_tag' "$RUNNER_TEMP/preview.json")"
-            echo "release_type=$(jq -r '.release_type' "$RUNNER_TEMP/preview.json")"
-            echo "declared_breaking=$(jq -r '.declared_breaking' "$RUNNER_TEMP/preview.json")"
-            echo "migration_doc_present=$(jq -r '.migration_doc_present' "$RUNNER_TEMP/preview.json")"
-            echo "preview_json=$(jq -c '.' "$RUNNER_TEMP/preview.json")"
-          } >> "$GITHUB_OUTPUT"
+          git remote set-url origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          node kit/release/workflow.cjs prepare
 
   contract-tests:
     name: Terraform Contract Tests
     needs: prepare-candidate
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 15
     permissions:
       contents: read
     outputs:
-      contracts_json: ${{ steps.emit_contracts.outputs.contracts_json }}
+      reports: ${{ steps.collect.outputs.reports }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Checkout protected base
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          ref: ${{ github.event.pull_request.base.sha }}
           persist-credentials: false
-      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+          path: protected
+      - name: Checkout the tested module tree
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          terraform_version: 1.6.6
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          path: tested
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e
+        with:
+          terraform_version: ${{ needs.prepare-candidate.outputs.terraform_version }}
           terraform_wrapper: false
-      - name: Validate squash title and execute module contracts
-        id: run_contracts
+      - name: Run the reference suite
         env:
-          PR_TITLE: ${{ github.event.pull_request.title }}
+          REQUEST: ${{ needs.prepare-candidate.outputs.request }}
         run: |
-          set +e
-          pattern='^(fix|feat|perf|docs|test|chore|refactor|ci)(\([^)]+\))?!?: [^[:space:]].*$'
-          if [[ ! "$PR_TITLE" =~ $pattern ]]; then
-            jq -n '{result: "FAIL", failure_reason: "PR squash title does not conform to Conventional Commits."}' > "$RUNNER_TEMP/contracts.json"
-            exit 1
-          fi
-          if scripts/certify.sh; then
-            jq -n '{result: "PASS", failure_reason: null}' > "$RUNNER_TEMP/contracts.json"
-          else
-            jq -n '{result: "FAIL", failure_reason: "Terraform module contract tests or policy verification failed."}' > "$RUNNER_TEMP/contracts.json"
-            exit 1
-          fi
-      - name: Exercise release controls with isolated local fixtures
-        run: |
-          npm ci --prefix scripts/release --ignore-scripts --no-audit --no-fund
-          node scripts/release/tests/brownfield.cjs
-          node scripts/release/tests/integrity.cjs
-          node scripts/release/tests/recovery.cjs
-      - name: Export contract test evidence
-        id: emit_contracts
+          printf '%s\n' "$REQUEST" > "$RUNNER_TEMP/request.json"
+          node protected/validation/reference/run.cjs "$RUNNER_TEMP/request.json" contracts "$RUNNER_TEMP/report.json" tested
+      - name: Run kit and export regressions
+        working-directory: tested
+        run: bash validation/check.sh
+      - name: Collect the executed scenario report
+        id: collect
         if: always()
         run: |
-          if [[ -f "$RUNNER_TEMP/contracts.json" ]]; then
-            echo "contracts_json=$(jq -c '.' "$RUNNER_TEMP/contracts.json")" >> "$GITHUB_OUTPUT"
+          if [[ -s "$RUNNER_TEMP/report.json" ]]; then
+            echo "reports=$(jq -c '.' "$RUNNER_TEMP/report.json")" >> "$GITHUB_OUTPUT"
           fi
 
   fresh-installation:
     name: Fresh Installation Certification
     needs: prepare-candidate
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 15
     permissions:
       contents: read
     outputs:
-      day0_json: ${{ steps.emit_day0.outputs.day0_json }}
+      reports: ${{ steps.collect.outputs.reports }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Checkout protected base
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          ref: ${{ github.event.pull_request.base.sha }}
           persist-credentials: false
-      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+          path: protected
+      - name: Checkout the tested module tree
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          terraform_version: 1.6.6
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          path: tested
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e
+        with:
+          terraform_version: ${{ needs.prepare-candidate.outputs.terraform_version }}
           terraform_wrapper: false
-      - name: Execute Day 0 Fresh Installation
+      - name: Run the reference suite
         env:
-          CANDIDATE_TAG: ${{ needs.prepare-candidate.outputs.candidate_tag }}
+          REQUEST: ${{ needs.prepare-candidate.outputs.request }}
         run: |
-          bash scripts/certify/run-day0.sh "$CANDIDATE_TAG" "$RUNNER_TEMP/day0.json"
-      - name: Export Day 0 evidence
-        id: emit_day0
+          printf '%s\n' "$REQUEST" > "$RUNNER_TEMP/request.json"
+          node protected/validation/reference/run.cjs "$RUNNER_TEMP/request.json" fresh "$RUNNER_TEMP/report.json" tested
+      - name: Collect the executed scenario report
+        id: collect
         if: always()
         run: |
-          if [[ -f "$RUNNER_TEMP/day0.json" ]]; then
-            echo "day0_json=$(jq -c '.' "$RUNNER_TEMP/day0.json")" >> "$GITHUB_OUTPUT"
+          if [[ -s "$RUNNER_TEMP/report.json" ]]; then
+            echo "reports=$(jq -c '.' "$RUNNER_TEMP/report.json")" >> "$GITHUB_OUTPUT"
           fi
 
   consumer-upgrade:
     name: Consumer Upgrade & Impact Analysis
     needs: prepare-candidate
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     permissions:
       contents: read
     outputs:
-      day2_json: ${{ steps.emit_day2.outputs.day2_json }}
+      reports: ${{ steps.collect.outputs.reports }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Checkout protected base
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          ref: ${{ github.event.pull_request.base.sha }}
           persist-credentials: false
-      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+          path: protected
+      - name: Checkout the tested module tree
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          terraform_version: 1.6.6
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          path: tested
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e
+        with:
+          terraform_version: ${{ needs.prepare-candidate.outputs.terraform_version }}
           terraform_wrapper: false
-      - name: Execute Day 2 Consumer Upgrade
+      - name: Run the reference suite
         env:
-          STABLE_TAG: ${{ needs.prepare-candidate.outputs.stable_tag }}
-          CANDIDATE_TAG: ${{ needs.prepare-candidate.outputs.candidate_tag }}
-          RELEASE_TYPE: ${{ needs.prepare-candidate.outputs.release_type }}
-          DECLARED_BREAKING: ${{ needs.prepare-candidate.outputs.declared_breaking }}
-          MIGRATION_DOC_PRESENT: ${{ needs.prepare-candidate.outputs.migration_doc_present }}
-          SIMULATE_CLEANUP_FAILURE: ${{ vars.SIMULATE_CLEANUP_FAILURE }}
+          REQUEST: ${{ needs.prepare-candidate.outputs.request }}
         run: |
-          bash scripts/certify/run-day2.sh \
-              "$STABLE_TAG" \
-              "$CANDIDATE_TAG" \
-              "$RELEASE_TYPE" \
-              "$DECLARED_BREAKING" \
-              "$MIGRATION_DOC_PRESENT" \
-              "$RUNNER_TEMP/day2.json"
-      - name: Export Day 2 evidence
-        id: emit_day2
+          printf '%s\n' "$REQUEST" > "$RUNNER_TEMP/request.json"
+          node protected/validation/reference/run.cjs "$RUNNER_TEMP/request.json" upgrade "$RUNNER_TEMP/report.json" tested
+      - name: Collect the executed scenario report
+        id: collect
         if: always()
         run: |
-          if [[ -f "$RUNNER_TEMP/day2.json" ]]; then
-            echo "day2_json=$(jq -c '.' "$RUNNER_TEMP/day2.json")" >> "$GITHUB_OUTPUT"
+          if [[ -s "$RUNNER_TEMP/report.json" ]]; then
+            echo "reports=$(jq -c '.' "$RUNNER_TEMP/report.json")" >> "$GITHUB_OUTPUT"
           fi
 
-  contracts:
+  gate:
     name: Terraform certification
     needs: [prepare-candidate, contract-tests, fresh-installation, consumer-upgrade]
     if: always()
@@ -202,57 +171,35 @@ jobs:
     timeout-minutes: 8
     permissions:
       contents: read
-    outputs:
-      gate_report_json: ${{ steps.emit_gate.outputs.gate_report_json }}
+      pull-requests: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Checkout protected base
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          fetch-depth: 0
+          ref: ${{ github.event.pull_request.base.sha }}
           persist-credentials: false
+          fetch-depth: 0
+      - run: npm ci --prefix kit/release --ignore-scripts --no-audit --no-fund
       - name: Evaluate Infrastructure Certification Gate
+        id: gate
         env:
-          CERTIFICATION_HOLD_VERSION: ${{ vars.CERTIFICATION_HOLD_VERSION }}
-          SOURCE_BRANCH: ${{ github.head_ref }}
-          PREPARE_RESULT: ${{ needs.prepare-candidate.result }}
-          CONTRACTS_RESULT: ${{ needs.contract-tests.result }}
-          DAY0_RESULT: ${{ needs.fresh-installation.result }}
-          DAY2_RESULT: ${{ needs.consumer-upgrade.result }}
-          PREVIEW_JSON: ${{ needs.prepare-candidate.outputs.preview_json }}
-          CONTRACTS_JSON: ${{ needs.contract-tests.outputs.contracts_json }}
-          DAY0_JSON: ${{ needs.fresh-installation.outputs.day0_json }}
-          DAY2_JSON: ${{ needs.consumer-upgrade.outputs.day2_json }}
-          EXPECTED_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          EXPECTED_TESTED_SHA: ${{ github.sha }}
+          GH_TOKEN: ${{ github.token }}
+          TRUSTED_BASE: ${{ github.event.pull_request.base.sha }}
+          KIT_REVISION: ${{ github.event.pull_request.base.sha }}
+          REQUEST: ${{ needs.prepare-candidate.outputs.request }}
+          CERTIFICATION_RESULTS: >-
+            {"prepare":${{ toJSON(needs.prepare-candidate.result) }},"jobs":{
+              "Terraform Contract Tests":{"result":${{ toJSON(needs.contract-tests.result) }},"reports":${{ needs.contract-tests.outputs.reports || '[]' }}},
+              "Fresh Installation Certification":{"result":${{ toJSON(needs.fresh-installation.result) }},"reports":${{ needs.fresh-installation.outputs.reports || '[]' }}},
+              "Consumer Upgrade & Impact Analysis":{"result":${{ toJSON(needs.consumer-upgrade.result) }},"reports":${{ needs.consumer-upgrade.outputs.reports || '[]' }}}
+            }}
         run: |
-          mkdir -p "$RUNNER_TEMP/evidence"
-          [[ -n "$PREVIEW_JSON" ]] && printf '%s\n' "$PREVIEW_JSON" > "$RUNNER_TEMP/evidence/preview.json"
-          [[ -n "$CONTRACTS_JSON" ]] && printf '%s\n' "$CONTRACTS_JSON" > "$RUNNER_TEMP/evidence/contracts.json"
-          [[ -n "$DAY0_JSON" ]] && printf '%s\n' "$DAY0_JSON" > "$RUNNER_TEMP/evidence/day0.json"
-          [[ -n "$DAY2_JSON" ]] && printf '%s\n' "$DAY2_JSON" > "$RUNNER_TEMP/evidence/day2.json"
-          git fetch --tags origin "+refs/heads/main:refs/remotes/origin/main" "$EXPECTED_HEAD_SHA"
-          python3 scripts/certify/aggregate-gate.py \
-            --preview-json "$RUNNER_TEMP/evidence/preview.json" \
-            --contracts-json "$RUNNER_TEMP/evidence/contracts.json" \
-            --day0-json "$RUNNER_TEMP/evidence/day0.json" \
-            --day2-json "$RUNNER_TEMP/evidence/day2.json" \
-            --prepare-result "$PREPARE_RESULT" \
-            --contracts-result "$CONTRACTS_RESULT" \
-            --day0-result "$DAY0_RESULT" \
-            --day2-result "$DAY2_RESULT" \
-            --expected-head-sha "$EXPECTED_HEAD_SHA" \
-            --expected-tested-sha "$EXPECTED_TESTED_SHA" \
-            --output-json "$RUNNER_TEMP/gate-report.json"
-      - name: Export aggregated certification report
-        id: emit_gate
-        if: always()
-        run: |
-          if [[ -f "$RUNNER_TEMP/gate-report.json" ]]; then
-            echo "gate_report_json=$(jq -c '.' "$RUNNER_TEMP/gate-report.json")" >> "$GITHUB_OUTPUT"
-          fi
-      - if: always()
-        env:
-          RESULT: ${{ job.status }}
-          HEAD: ${{ github.event.pull_request.head.sha }}
-        run: |
-          echo "Terraform 1.6.6 · $RESULT · PR head $HEAD · merge $GITHUB_SHA · tree $(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_STEP_SUMMARY"
-          git rev-parse 'HEAD^{tree}'
+          git remote set-url origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          node kit/release/workflow.cjs gate
+      - name: Store certification evidence
+        if: always() && steps.gate.outputs.path != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ${{ steps.gate.outputs.name }}
+          path: ${{ steps.gate.outputs.path }}
+          if-no-files-found: error
