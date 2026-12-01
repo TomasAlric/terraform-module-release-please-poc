@@ -39,6 +39,8 @@
       "kit/release/workflow.cjs",
       "kit/release/package-lock.json",
       "validation/reference/analyze-plan.py",
+      "validation/reference/consumer-lib.sh",
+      "validation/reference/run.cjs",
       "validation/reference/run-day0.sh",
       "validation/reference/run-day2.sh"
     ],

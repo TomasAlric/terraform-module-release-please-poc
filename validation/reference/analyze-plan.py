@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Phase 5: Deterministic Terraform Plan JSON Upgrade Impact Analyzer."""
+"""Reference module contract and upgrade plan checks."""
 import argparse
 import json
 import sys

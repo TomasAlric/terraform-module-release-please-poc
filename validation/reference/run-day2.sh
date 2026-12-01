@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Phase 4 & 5: Consumer Upgrade Certification (Day 2) and Upgrade Impact Analysis on the same Terraform State.
+# Terraform reference consumer tests using isolated remote Git checkouts.
 set -euo pipefail
 
 STABLE_TAG="${1:?Usage: run-day2.sh <stable_tag> <candidate_ref> <release_type> <declared_breaking> <migration_doc_present> <output_json> [repo_url]}"
@@ -8,8 +8,10 @@ RELEASE_TYPE="${3:-PATCH}"
 DECLARED_BREAKING="${4:-false}"
 MIGRATION_DOC_PRESENT="${5:-true}"
 OUTPUT_JSON="${6:?Usage: run-day2.sh <stable_tag> <candidate_ref> <release_type> <declared_breaking> <migration_doc_present> <output_json> [repo_url]}"
-REPO_URL="${7:-https://github.com/TomasAlric/terraform-module-release-please-poc.git}"
-REPO_ROOT="$(pwd)"
+REPO_URL="${7:?Specify the module Git remote URL}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=validation/reference/consumer-lib.sh
+source "$SCRIPT_DIR/consumer-lib.sh"
 
 EXPECTED_MODULE_HASH="$(
   git rev-parse 'HEAD^{tree}'
@@ -37,10 +39,17 @@ cleanup_day2() {
   local exit_code=$?
   for scenario in "${SCENARIOS[@]}"; do
     local dir="$WORK_ROOT/$scenario"
+    if [[ -f "$dir/apply-started" && ! -s "$dir/terraform.tfstate" && "$CLEANUP_STATUS" != "FAIL" ]]; then
+      CLEANUP_STATUS="UNKNOWN"
+    fi
     if [[ -d "$dir" && -f "$dir/terraform.tfstate" ]]; then
       local remaining
       remaining="$(jq '.resources | length' "$dir/terraform.tfstate" 2>/dev/null || echo 1)"
       if [[ "$remaining" != "0" ]]; then
+        if [[ -f "$dir/restore-stable-on-cleanup" ]]; then
+          cp "$dir/stable-config" "$dir/main.tf"
+          terraform -chdir="$dir" init -upgrade -input=false -no-color >/dev/null || true
+        fi
         if (cd "$dir" && terraform destroy -auto-approve -input=false >/dev/null 2>&1); then
           remaining="$(jq '.resources | length' "$dir/terraform.tfstate" 2>/dev/null || echo 1)"
         fi
@@ -53,10 +62,6 @@ cleanup_day2() {
     rm -rf "$dir"
   done
   rm -rf "$WORK_ROOT"
-  if [[ "${SIMULATE_CLEANUP_FAILURE:-false}" == "true" ]]; then
-    CLEANUP_STATUS="FAIL"
-    FAILURE_REASON="Simulated cleanup failure triggered via SIMULATE_CLEANUP_FAILURE=true"
-  fi
   if [[ "$exit_code" -ne 0 && "$DAY2_STATUS" == "PASS" ]]; then
     DAY2_STATUS="FAIL"
   fi
@@ -476,7 +481,19 @@ run_upgrade_scenario() {
 
   # 9.1 Baseline Stable Provisioning
   terraform -chdir="$dir" init -input=false -no-color >/dev/null
+  local baseline_ref="$STABLE_TAG" baseline_commit="${EXPECTED_STABLE_COMMIT:?}" baseline_tree="${EXPECTED_STABLE_TREE:?}"
+  if [[ "$scenario" == "breaking_migration" ]]; then
+    baseline_ref=v6.3.0
+    git fetch --no-tags --quiet origin "refs/tags/$baseline_ref"
+    baseline_commit="$(git rev-parse 'FETCH_HEAD^{commit}')"
+    baseline_tree="$(git rev-parse "$baseline_commit^{tree}")"
+  fi
+  local stable_downloaded
+  stable_downloaded="$(verify_download "$dir" "$baseline_ref" "$baseline_commit" "$baseline_tree")" ||
+    { FAILURE_REASON="Downloaded stable ref, commit or tree differs from the expected origin."; return 1; }
+  cp "$dir/main.tf" "$dir/stable-config"
   terraform -chdir="$dir" plan -input=false -no-color -out=baseline.tfplan >/dev/null
+  touch "$dir/apply-started"
   terraform -chdir="$dir" apply -input=false -no-color baseline.tfplan >/dev/null
 
   local base_lineage base_serial base_cluster_id base_marker_id base_marker_token
@@ -500,23 +517,13 @@ run_upgrade_scenario() {
   fi
 
   # 9.2 Switch to Candidate Reference in the SAME consumer directory and SAME state
+  touch "$dir/restore-stable-on-cleanup"
   write_upgrade_config "$scenario" "$dir"
   terraform -chdir="$dir" init -upgrade -input=false -no-color >/dev/null
 
-  local recorded_source
-  recorded_source="$(jq -r '.Modules[] | select(.Key=="cluster") | .Source' "$dir/.terraform/modules/modules.json")"
-  if [[ "$recorded_source" != *"ref=${CANDIDATE_REF}" ]]; then
-    FAILURE_REASON="Upgraded module source ($recorded_source) does not match candidate ref ${CANDIDATE_REF}"
-    return 1
-  fi
-
-  local downloaded_hash
-  downloaded_hash="$(
-    cd "$dir/.terraform/modules/cluster" &&
-    git rev-parse 'HEAD^{tree}'
-  )"
-  if [[ "$downloaded_hash" != "$EXPECTED_MODULE_HASH" ]]; then
-    FAILURE_REASON="Upgraded candidate module content hash ($downloaded_hash) differs from certified workspace hash ($EXPECTED_MODULE_HASH)"
+  local downloaded
+  if ! downloaded="$(verify_download "$dir" "$CANDIDATE_REF" "${EXPECTED_CANDIDATE_COMMIT:?}" "$EXPECTED_MODULE_HASH")"; then
+    FAILURE_REASON="Downloaded candidate ref, commit or tree differs from the certification request."
     return 1
   fi
 
@@ -524,9 +531,9 @@ run_upgrade_scenario() {
   terraform -chdir="$dir" plan -input=false -no-color -out=upgrade.tfplan >/dev/null
   terraform -chdir="$dir" show -json upgrade.tfplan > "$dir/upgrade-plan.json"
 
-  # 10. Phase 5: Deterministic Upgrade Impact Analysis BEFORE Apply
+  # Evaluate the plan before apply.
   local impact_rc=0
-  python3 "$REPO_ROOT/scripts/certify/analyze-plan.py" \
+  python3 "$SCRIPT_DIR/analyze-plan.py" \
     --plan-json "$dir/upgrade-plan.json" \
     --scenario "$scenario" \
     --stable-version "$STABLE_TAG" \
@@ -561,6 +568,7 @@ run_upgrade_scenario() {
   fi
 
   # Apply approved upgrade plan
+  rm "$dir/restore-stable-on-cleanup"
   terraform -chdir="$dir" apply -input=false -no-color upgrade.tfplan >/dev/null
 
   # Verify same state lineage, preserved cluster resource ID, preserved data integrity marker
@@ -653,6 +661,9 @@ run_upgrade_scenario() {
       --argjson base_serial "$base_serial" \
       --argjson post_serial "$post_serial" \
       --argjson impact "$(jq '.counts' "$dir/impact.json")" \
+      --argjson downloaded "$downloaded" \
+      --argjson stable_downloaded "$stable_downloaded" \
+      --arg plan_sha256 "$(hash_file "$dir/upgrade-plan.json")" \
       '. + [{
         scenario: $name,
         same_state_lineage_preserved: true,
@@ -664,6 +675,9 @@ run_upgrade_scenario() {
         data_integrity_marker_preserved: true,
         data_integrity_marker_sha256: $marker_id_sha256,
         impact: $impact,
+        downloaded: $downloaded,
+        stable_downloaded: $stable_downloaded,
+        plan_sha256: $plan_sha256,
         post_upgrade_idempotent: true,
         destroyed_cleanly: true
       }]'

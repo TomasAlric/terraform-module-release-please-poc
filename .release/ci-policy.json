@@ -4,7 +4,7 @@
   "suite_revision": "reference-1",
   "blobs": {
     ".github/workflows/ci.yml": "7cee3eda812844af81096e9308973ae4ac471d3b",
-    ".release/installation.json": "a7488c1e1e2e944be3b653f2453facf7c2e1780e",
+    ".release/installation.json": "8ce821ee298b23ea53538516f4efdf048df7fdbf",
     "kit/certification/aggregate-gate.py": "b8ba7c4edbcd8157803ced37d872da1338ade9a8",
     "kit/release/baseline.cjs": "35e2c32a049487575cac3ac608f9b04c54a38c64",
     "kit/release/context.cjs": "95dd992fd25d24a54162378d7d8f19445550d0c4",
@@ -13,8 +13,10 @@
     "kit/release/preview.cjs": "a65a25d9501164ab39abae0becdbfb122cf118e5",
     "kit/release/workflow.cjs": "dee71953adfa58de62e12fe4e9d71ac7f9fec6a3",
     "release-please-config.json": "86209adf3285b91b9afd480e57394e18b75314d0",
-    "validation/reference/analyze-plan.py": "e28894b8fbead601723aac633821755838556dc1",
-    "validation/reference/run-day0.sh": "e91c0476925caae04143f8879e080cc3ac22ead1",
-    "validation/reference/run-day2.sh": "05aee70781fc88d3c4469fe555e5515bfb40011d"
+    "validation/reference/analyze-plan.py": "bc20888f858e648c4cfebba22bd52d009e578547",
+    "validation/reference/consumer-lib.sh": "7d3677b7133764e1993a54475ff154f04b4d8ded",
+    "validation/reference/run-day0.sh": "c8df52d07f881a9997a793dceb53124c76fd24b9",
+    "validation/reference/run-day2.sh": "64c23f4c2587e0ac777c091d234b96e20f5b4ec2",
+    "validation/reference/run.cjs": "611e1d0d57a3102e558a4692271792c1f0cf8352"
   }
 }

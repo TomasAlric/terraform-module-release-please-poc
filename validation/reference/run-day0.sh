@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
-# Phase 3: Fresh Installation Certification (Day 0) via remote Git candidate reference.
+# Terraform reference consumer tests using isolated remote Git checkouts.
 set -euo pipefail
 
 CANDIDATE_REF="${1:?Usage: run-day0.sh <candidate_ref> <output_json> [repo_url]}"
 OUTPUT_JSON="${2:?Usage: run-day0.sh <candidate_ref> <output_json> [repo_url]}"
-REPO_URL="${3:-https://github.com/TomasAlric/terraform-module-release-please-poc.git}"
-REPO_ROOT="$(pwd)"
+REPO_URL="${3:?Specify the module Git remote URL}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=validation/reference/consumer-lib.sh
+source "$SCRIPT_DIR/consumer-lib.sh"
 
 EXPECTED_MODULE_HASH="$(
   git rev-parse 'HEAD^{tree}'
@@ -24,6 +26,9 @@ cleanup_day0() {
   local exit_code=$?
   for scenario in "${SCENARIOS[@]}"; do
     local dir="$WORK_ROOT/$scenario"
+    if [[ -f "$dir/apply-started" && ! -s "$dir/terraform.tfstate" && "$CLEANUP_STATUS" != "FAIL" ]]; then
+      CLEANUP_STATUS="UNKNOWN"
+    fi
     if [[ -d "$dir" && -f "$dir/terraform.tfstate" ]]; then
       local remaining
       remaining="$(jq '.resources | length' "$dir/terraform.tfstate" 2>/dev/null || echo 1)"
@@ -109,7 +114,7 @@ module "cluster" {
   addons               = { coredns = "v1.11.1", vpc_cni = "v1.18.0" }
   addon_channels       = { coredns = "stable", vpc_cni = "stable" }
   addon_owners         = { coredns = "platform", vpc_cni = "networking" }
-  tags                 = { environment = "certification", phase = "day0" }
+  tags                 = { environment = "certification", exercise = "fresh" }
 }
 
 output "cluster" {
@@ -128,30 +133,20 @@ run_scenario() {
   terraform -chdir="$dir" init -input=false -no-color >/dev/null
 
   # Verify module was genuinely fetched from the remote candidate reference and matches certified content
-  local recorded_source
-  recorded_source="$(jq -r '.Modules[] | select(.Key=="cluster") | .Source' "$dir/.terraform/modules/modules.json")"
-  if [[ "$recorded_source" != *"ref=${CANDIDATE_REF}" ]]; then
-    FAILURE_REASON="Module source in modules.json ($recorded_source) does not match candidate ref ${CANDIDATE_REF}"
+  local downloaded
+  if ! downloaded="$(verify_download "$dir" "$CANDIDATE_REF" "${EXPECTED_CANDIDATE_COMMIT:?}" "$EXPECTED_MODULE_HASH")"; then
+    FAILURE_REASON="Downloaded candidate ref, commit or tree differs from the certification request."
     return 1
   fi
 
-  local downloaded_hash
-  downloaded_hash="$(
-    cd "$dir/.terraform/modules/cluster" &&
-    git rev-parse 'HEAD^{tree}'
-  )"
-  if [[ "$downloaded_hash" != "$EXPECTED_MODULE_HASH" ]]; then
-    FAILURE_REASON="Downloaded candidate module content hash ($downloaded_hash) differs from certified workspace hash ($EXPECTED_MODULE_HASH)"
-    return 1
-  fi
-
-  # 2. Terraform Validate
+  # Validate the downloaded candidate.
   terraform -chdir="$dir" validate -no-color >/dev/null
 
   # 3. Terraform Plan
   terraform -chdir="$dir" plan -input=false -no-color -out=day0.tfplan >/dev/null
 
   # 4. Terraform Apply
+  touch "$dir/apply-started"
   terraform -chdir="$dir" apply -input=false -no-color day0.tfplan >/dev/null
 
   # 5 & 6. Contract tests and outputs verification
@@ -229,13 +224,11 @@ run_scenario() {
   SCENARIO_RESULTS="$(
     echo "$SCENARIO_RESULTS" | jq \
       --arg name "$scenario" \
-      --arg source "$recorded_source" \
-      --arg module_hash "$downloaded_hash" \
-      --arg resource_digest "$resource_id_hash" \
+      --argjson downloaded "$downloaded" \
+      --arg resource_digest "$(printf %s "$resource_id_hash" | shasum -a 256 | awk '{print $1}')" \
       '. + [{
         scenario: $name,
-        remote_source: $source,
-        module_content_hash: $module_hash,
+        downloaded: $downloaded,
         resource_id_sha256: $resource_digest,
         contract_verified: true,
         idempotent: true,
