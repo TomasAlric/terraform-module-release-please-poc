@@ -6,6 +6,8 @@ import io
 import json
 import os
 from pathlib import Path
+import subprocess
+from unittest.mock import patch
 import sys
 import zipfile
 
@@ -138,3 +140,20 @@ for change, key, replacement in (
     finally:
         if old is None: change.pop(key)
         else: change[key] = old
+
+
+# Hosted gh can reject raw log control bytes. Captured logs can be read with the
+# scoped flag. Other failures still deny the evidence.
+blocked = subprocess.CompletedProcess(["gh"], 1, b"", b"pass --allow-escape-sequences to output it anyway")
+allowed = subprocess.CompletedProcess(["gh"], 0, b"\x1b[36mRun\x1b[0m", b"")
+with patch.object(verify.subprocess, "run", side_effect=[blocked, allowed]) as cli:
+    assert verify.github_bytes(["gh", "api", "jobs/1/logs"], {}, job_log=True) == allowed.stdout
+    assert cli.call_args.args[0][-1] == "--allow-escape-sequences"
+with patch.object(verify.subprocess, "run", return_value=blocked) as cli:
+    try:
+        verify.github_bytes(["gh", "api", "artifacts/87/zip"], {})
+    except subprocess.CalledProcessError:
+        assert cli.call_count == 1
+    else:
+        raise AssertionError("Non-log command was improperly accepted.")
+print("PASS: raw log compatibility with scoped subprocess capture")

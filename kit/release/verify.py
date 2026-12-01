@@ -19,21 +19,31 @@ def timestamp(value):
     return datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 
+def github_bytes(args, env, *, job_log=False):
+    result = subprocess.run(args, env=env, capture_output=True)
+    if job_log and result.returncode and b"pass --allow-escape-sequences" in result.stderr:
+        # Keep the raw bytes in the verifier. Only the expected ASCII marker
+        # is inspected and the log is never forwarded to the terminal.
+        result = subprocess.run([*args, "--allow-escape-sequences"], env=env, capture_output=True)
+    result.check_returncode()
+    return result.stdout
+
+
 class GitHub:
     def __init__(self, installation):
         self.repository = installation["github"]["repository"]
         self.host = installation["github"]["server"].split("://", 1)[1]
         self.env = {**os.environ, "GH_HOST": self.host, "GH_ENTERPRISE_TOKEN": os.environ.get("GH_TOKEN", "")}
 
-    def api(self, path, *, binary=False, paginate=False):
+    def api(self, path, *, binary=False, paginate=False, job_log=False):
         args = ["gh", "api", "--hostname", self.host]
         if paginate:
             args += ["--paginate", "--slurp"]
-        data = subprocess.check_output([*args, f"repos/{self.repository}/{path}"], env=self.env)
+        data = github_bytes([*args, f"repos/{self.repository}/{path}"], self.env, job_log=job_log)
         return data if binary else json.loads(data)
 
     def job_log(self, job_id):
-        return self.api(f"actions/jobs/{job_id}/logs", binary=True).decode()
+        return self.api(f"actions/jobs/{job_id}/logs", binary=True, job_log=True).decode()
 
 
 def validated_run(api, config, pr, selection=None):
