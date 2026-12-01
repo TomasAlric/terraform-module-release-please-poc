@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "policy_version": 4,
+  "suite_revision": "reference-1",
+  "blobs": {
+    ".github/workflows/ci.yml": "7cee3eda812844af81096e9308973ae4ac471d3b",
+    ".release/installation.json": "a7488c1e1e2e944be3b653f2453facf7c2e1780e",
+    "kit/certification/aggregate-gate.py": "b8ba7c4edbcd8157803ced37d872da1338ade9a8",
+    "kit/release/baseline.cjs": "35e2c32a049487575cac3ac608f9b04c54a38c64",
+    "kit/release/context.cjs": "95dd992fd25d24a54162378d7d8f19445550d0c4",
+    "kit/release/engine.cjs": "b59d5858b0886fa3250cb7bad0764093619ed691",
+    "kit/release/package-lock.json": "3fa6e86aeeabdf2b3dfe56adae9728772fb0c235",
+    "kit/release/preview.cjs": "a65a25d9501164ab39abae0becdbfb122cf118e5",
+    "kit/release/workflow.cjs": "dee71953adfa58de62e12fe4e9d71ac7f9fec6a3",
+    "release-please-config.json": "86209adf3285b91b9afd480e57394e18b75314d0",
+    "validation/reference/analyze-plan.py": "e28894b8fbead601723aac633821755838556dc1",
+    "validation/reference/run-day0.sh": "e91c0476925caae04143f8879e080cc3ac22ead1",
+    "validation/reference/run-day2.sh": "05aee70781fc88d3c4469fe555e5515bfb40011d"
+  }
+}

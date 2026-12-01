@@ -1,0 +1,139 @@
+name: Terraform Release Automation
+on:
+  workflow_call:
+    inputs:
+      target_branch:
+        type: string
+        required: true
+      kit_repository:
+        type: string
+        required: true
+      kit_revision:
+        type: string
+        required: true
+      kit_private:
+        type: boolean
+        default: false
+      recovery_run_id:
+        type: string
+        default: ''
+      recovery_attempt:
+        type: string
+        default: ''
+    secrets:
+      RELEASE_PLEASE_TOKEN:
+        required: true
+      KIT_READ_TOKEN:
+        required: false
+permissions: {}
+jobs:
+  authorize:
+    if: github.ref == format('refs/heads/{0}', inputs.target_branch) && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: read
+      actions: read
+      checks: read
+      pull-requests: read
+    outputs:
+      enabled: ${{ steps.authorize.outputs.enabled }}
+      proposal_sha256: ${{ steps.authorize.outputs.proposal_sha256 }}
+      artifact: ${{ steps.proposal.outputs.artifact-id }}
+    steps:
+      - name: Check shared source credentials
+        if: inputs.kit_private
+        env:
+          KIT_READ_TOKEN: ${{ secrets.KIT_READ_TOKEN }}
+        run: test -n "$KIT_READ_TOKEN"
+      - name: Checkout trusted kit revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ${{ inputs.kit_repository }}
+          ref: ${{ inputs.kit_revision }}
+          token: ${{ inputs.kit_private && secrets.KIT_READ_TOKEN || github.token }}
+          path: trusted-kit
+          persist-credentials: false
+      - name: Checkout consumer integration revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          path: module
+          persist-credentials: false
+      - run: npm ci --prefix trusted-kit/kit/release --ignore-scripts --no-audit --no-fund
+      - name: Authorize the exact protected integration
+        id: authorize
+        working-directory: module
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TRUSTED_BASE: ${{ github.sha }}
+          KIT_REPOSITORY: ${{ inputs.kit_repository }}
+          KIT_REVISION: ${{ inputs.kit_revision }}
+          RECOVERY_RUN_ID: ${{ inputs.recovery_run_id }}
+          RECOVERY_ATTEMPT: ${{ inputs.recovery_attempt }}
+        run: |
+          test "$(git -C ../trusted-kit rev-parse HEAD)" = "$KIT_REVISION"
+          node ../trusted-kit/kit/release/publication.cjs authorize "$RUNNER_TEMP/proposal.json"
+      - name: Store the exact authorized proposal
+        if: steps.authorize.outputs.proposal_sha256 != ''
+        id: proposal
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: terraform-release-proposal-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/proposal.json
+          if-no-files-found: error
+
+  writer:
+    needs: authorize
+    if: needs.authorize.outputs.enabled == 'true' && github.ref == format('refs/heads/{0}', inputs.target_branch) && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    environment: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Require the Environment credential
+        env:
+          RELEASE_TOKEN: ${{ secrets.RELEASE_PLEASE_TOKEN }}
+        run: |
+          if [[ -z "${RELEASE_TOKEN//[[:space:]]/}" ]]; then
+            echo "::error::RELEASE_PLEASE_TOKEN is required in Environment release"
+            exit 1
+          fi
+      - name: Checkout trusted kit revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ${{ inputs.kit_repository }}
+          ref: ${{ inputs.kit_revision }}
+          token: ${{ inputs.kit_private && secrets.KIT_READ_TOKEN || github.token }}
+          path: trusted-kit
+          persist-credentials: false
+      - name: Checkout consumer integration revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          path: module
+          persist-credentials: false
+      - run: npm ci --prefix trusted-kit/kit/release --ignore-scripts --no-audit --no-fund
+      - name: Read the authorized proposal by artifact ID
+        if: needs.authorize.outputs.proposal_sha256 != ''
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          artifact-ids: ${{ needs.authorize.outputs.artifact }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/authorized
+      - name: Publish approved proposal and reconcile the accumulated Release PR
+        working-directory: module
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_PLEASE_TOKEN }}
+          TRUSTED_BASE: ${{ github.sha }}
+          KIT_REPOSITORY: ${{ inputs.kit_repository }}
+          KIT_REVISION: ${{ inputs.kit_revision }}
+          PUBLICATION_ENVIRONMENT: release
+          PROPOSAL_SHA256: ${{ needs.authorize.outputs.proposal_sha256 }}
+        run: |
+          test "$(git -C ../trusted-kit rev-parse HEAD)" = "$KIT_REVISION"
+          node ../trusted-kit/kit/release/publication.cjs write "$RUNNER_TEMP/authorized/proposal.json"
