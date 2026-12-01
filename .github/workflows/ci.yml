@@ -33,9 +33,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TRUSTED_BASE: ${{ github.event.pull_request.base.sha }}
           KIT_REVISION: ${{ github.event.pull_request.base.sha }}
-        run: |
-          git remote set-url origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
-          node kit/release/workflow.cjs prepare
+        run: node kit/release/workflow.cjs prepare
 
   contract-tests:
     name: Terraform Contract Tests
@@ -193,9 +191,7 @@ jobs:
               "Fresh Installation Certification":{"result":${{ toJSON(needs.fresh-installation.result) }},"reports":${{ needs.fresh-installation.outputs.reports || '[]' }}},
               "Consumer Upgrade & Impact Analysis":{"result":${{ toJSON(needs.consumer-upgrade.result) }},"reports":${{ needs.consumer-upgrade.outputs.reports || '[]' }}}
             }}
-        run: |
-          git remote set-url origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
-          node kit/release/workflow.cjs gate
+        run: node kit/release/workflow.cjs gate
       - name: Store certification evidence
         if: always() && steps.gate.outputs.path != ''
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

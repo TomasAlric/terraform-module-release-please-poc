@@ -4,6 +4,10 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
+      test_missing_token:
+        description: Verify the empty-token guard and stop before writing
+        type: boolean
+        default: false
       recovery_run_id:
         description: Original certification run for recovery
         type: string
@@ -28,6 +32,7 @@ jobs:
       kit_repository: example-org/reusable-workflows-containers-products
       kit_revision: '0000000000000000000000000000000000000000'
       kit_private: true
+      test_missing_token: ${{ inputs.test_missing_token || false }}
       recovery_run_id: ${{ inputs.recovery_run_id || '' }}
       recovery_attempt: ${{ inputs.recovery_attempt || '' }}
     secrets:

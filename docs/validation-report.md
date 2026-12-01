@@ -4,7 +4,7 @@
 
 Execute `bash validation/check.sh`. A suíte valida os dois exports, recusa conflitos e diretórios existentes e instala o pacote central em um diretório novo. Os testes usam os scripts exportados, Git local e respostas de API isoladas. Cobrem tags e changelog brownfield, versão e publicador de outro módulo, preview e reconciliação, incremento, edição de metadados, PRs concorrentes, mudança de base com o mesmo head, ausência/origem de evidência, tentativa, árvore combinada, cleanup e falhas entre tag, release e asset.
 
-Os 19 contratos Terraform usam o módulo `terraform_data`. Os jobs de instalação limpa e upgrade usam fontes Git remotas e verificam o checkout do consumidor, preservação de state, impacto, idempotência e cleanup. O CI da referência preserva o check `Terraform certification`. Para consultar o resultado hospedado, use o run anexado ao PR de integração.
+Os 19 contratos Terraform usam o módulo `terraform_data`. Os jobs de instalação limpa e upgrade usam fontes Git remotas e verificam o checkout do consumidor, preservação de state, impacto, idempotência e cleanup. O CI da referência preserva o check `Terraform certification`. A certificação hospedada da ativação (run `46586626904`, tentativa `2`) registrou instalação limpa, upgrade e cleanup em Terraform 1.6.6. A verificação leu o artefato `15468460345` pelo ID e confirmou o digest no log do gate. O workflow após o merge (run `46615615219`) autenticou o writer no Environment e terminou sem proposta de release estável.
 
 EKS e ECS dependem dos workflows corporativos, escopos de leitura, Environment, testes reais, recursos autorizados e limpeza. Execute o [guia de integração](corporate-integration-guide.md) no módulo antes de declarar homologação.
 
