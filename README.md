@@ -4,6 +4,8 @@ Automação de releases acumulativas para um módulo Terraform por repositório.
 
 ## Começar
 
+Para o diagnóstico e os testes locais, use Git, Node.js com npm, Python 3, Bash, jq e a CLI `gh` autenticada no host do módulo. Instale a versão de Terraform revisada para o módulo.
+
 Use o SHA de adoção do kit. Esse SHA identifica os arquivos da automação. O manifest do módulo identifica sua própria versão publicada e o lockfile fixa a versão da biblioteca.
 
 ```bash
