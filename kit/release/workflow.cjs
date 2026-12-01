@@ -8,9 +8,17 @@ const { resolveStableBaseline } = require('./baseline.cjs');
 const { createCandidate, remoteCandidate } = require('./rc.cjs');
 const { render, upsert } = require('./comment.cjs');
 const { verifiedEvidence } = require('./publication.cjs');
+const { parseConventionalCommits } = require('release-please/build/src/commit');
+const { logger } = require('./engine.cjs');
 
 const runLink = run => ({ run_id: run.id, attempt: run.run_attempt });
-const nonWriting = ctx => ['preview', 'disabled'].includes(ctx.config.mode);
+const nonWriting = ctx => ctx.config.mode === 'preview';
+const conventionalTypes = new Set(['fix', 'feat', 'perf', 'docs', 'test', 'chore', 'refactor', 'ci']);
+
+function checkTitle(pr) {
+  const commits = parseConventionalCommits([{ sha: pr.head.sha, message: pr.title, files: [] }], logger);
+  requireThat(commits.length === 1 && conventionalTypes.has(commits[0].type), 'PR title must follow the Conventional Commits policy');
+}
 
 function latestRun(ctx, pr) {
   return ctx.repoApi('actions/workflows/' + ctx.config.ci.workflow_id +
@@ -84,7 +92,10 @@ async function prepare(ctx, event) {
   const pr = livePr(ctx, event.pull_request.number);
   const base = ctx.fetchBranch();
   requireThat(pr && metadata(pr) === metadata(event.pull_request) && pr.head.sha === event.pull_request.head.sha &&
-    base === ctx.env.TRUSTED_BASE && strictHead(ctx, pr.head.sha, base), 'Base, head or metadata requires a new certification');
+    base === ctx.env.TRUSTED_BASE, 'Base, head or metadata requires a new certification');
+  ctx.git('fetch', '--quiet', '--no-tags', 'origin', pr.head.sha);
+  requireThat(strictHead(ctx, pr.head.sha, base), 'The candidate must include the protected base');
+  checkTitle(pr);
   const tested = await fetchSynthetic(ctx, pr, base, ctx.env.GITHUB_SHA);
   const request = await buildRequest(ctx, pr, base, tested);
   requireThat(!nonWriting(ctx), 'Enable certify mode after reviewing the read-only preview');
@@ -107,8 +118,10 @@ async function gate(ctx, event) {
   const base = ctx.fetchBranch();
   const request = JSON.parse(ctx.env.REQUEST || 'null');
   if (request) {
+    if (pr) ctx.git('fetch', '--quiet', '--no-tags', 'origin', pr.head.sha);
     requireThat(pr && base === ctx.env.TRUSTED_BASE && strictHead(ctx, pr.head.sha, base) &&
       (await fetchSynthetic(ctx, pr, base, ctx.env.GITHUB_SHA)) === request.tested, 'Tested PR revision is obsolete');
+    checkTitle(pr);
     const expected = await buildRequest(ctx, pr, base, request.tested);
     requireThat(require('node:util').isDeepStrictEqual(request, expected) &&
       remoteCandidate(ctx, request.candidate) === request.candidate.commit && unchanged(ctx, pr, base),
@@ -125,8 +138,8 @@ async function gate(ctx, event) {
 
 async function main() {
   const ctx = contextAt();
-  const event = loadEvent();
   const operation = process.argv[2];
+  const event = operation === 'preview' ? null : loadEvent();
   if (operation === 'prepare') return prepare(ctx, event);
   if (operation === 'gate') return gate(ctx, event);
   const base = ctx.fetchBranch();
@@ -149,7 +162,7 @@ async function main() {
       'Refresh requires the protected target branch');
     for (const page of ctx.repoApi('pulls?state=open&base=' + encodeURIComponent(ctx.branch) + '&per_page=100', { paginate: true })) {
       for (const pr of page) {
-        if (sameRepoPr(ctx, pr)) await refresh(ctx, pr, base);
+        if (sameRepoPr(ctx, pr)) await refresh(ctx, pr, base, null, false);
       }
     }
     return;

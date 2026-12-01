@@ -2,6 +2,7 @@
 const { execFileSync, spawnSync } = require('node:child_process');
 const { createHash } = require('node:crypto');
 const { readFileSync } = require('node:fs');
+const { BranchName } = require('release-please/build/src/util/branch-name');
 const { TagName } = require('release-please/build/src/util/tag-name');
 const { Version } = require('release-please/build/src/version');
 
@@ -43,7 +44,8 @@ class Context {
     this.branch = config.branch;
     this.remoteRef = 'refs/remotes/origin/' + this.branch;
     this.branchRef = 'refs/heads/' + this.branch;
-    this.releaseBranch = 'release-please--branches--' + this.branch;
+    this.releaseBranch = (config.tag.component ? BranchName.ofComponentTargetBranch(config.tag.component, this.branch) :
+      BranchName.ofTargetBranch(this.branch)).toString();
     this.token = env.GH_TOKEN || '';
     if (env.GITHUB_ACTIONS === 'true') {
       requireThat(env.GITHUB_REPOSITORY === this.repository && env.GITHUB_SERVER_URL === config.github.server &&
@@ -57,8 +59,8 @@ class Context {
         requireThat(SHA.test(env.KIT_REVISION) && env.KIT_REVISION === env.TRUSTED_BASE,
           'Local kit must be loaded from the protected base');
       }
-      requireThat(this.git('remote', 'get-url', 'origin') === this.url + '.git',
-        'Git origin differs from the consumer repository');
+      this.origin = this.git('remote', 'get-url', 'origin');
+      requireThat([this.url, this.url + '.git'].includes(this.origin), 'Git origin differs from the consumer repository');
     }
   }
   get url() { return this.config.github.server + '/' + this.repository; }
@@ -67,7 +69,7 @@ class Context {
     const auth = 'AUTHORIZATION: basic ' + Buffer.from('x-access-token:' + this.token).toString('base64');
     const env = this.token ? {
       ...this.env, GIT_CONFIG_COUNT: '1',
-      GIT_CONFIG_KEY_0: 'http.' + this.url + '.git.extraheader', GIT_CONFIG_VALUE_0: auth,
+      GIT_CONFIG_KEY_0: 'http.' + (this.origin || this.url + '.git') + '.extraheader', GIT_CONFIG_VALUE_0: auth,
     } : this.env;
     return command('git', args, { env: { ...env, ...options.env }, input: options.input });
   }

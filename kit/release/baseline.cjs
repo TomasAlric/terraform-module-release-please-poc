@@ -41,7 +41,7 @@ function verifyAnnotation(ctx, ref, commit, release, proof) {
   return digest;
 }
 
-function resolveStableBaseline(ctx, base) {
+function resolveStableBaseline(ctx, base, { historical = false } = {}) {
   const manifest = ctx.jsonAt(base, MANIFEST);
   const version = manifest[ctx.config.package_path];
   requireThat(Object.keys(manifest).length === 1 && VERSION.test(version), 'Manifest must contain the installed package and stable version');
@@ -59,10 +59,10 @@ function resolveStableBaseline(ctx, base) {
   const bytes = anchored ? null : certificate(ctx, asset);
   const proof = bytes ? JSON.parse(bytes) : null;
   validateBaseline(ctx, release, anchor, proof, tag, version, commit, tree);
-  if (anchored) {
+  if (anchored && !historical) {
     const latest = ctx.repoApi('releases/latest', { missing: true });
     requireThat(anchor.latest === (latest?.tag_name || null), 'GitHub Latest differs from the reviewed adoption inventory');
-  } else {
+  } else if (!anchored) {
     verifyAnnotation(ctx, ref, commit, release, proof);
   }
   return { tag, version, commit, tree, release_id: release?.id || null, kind: anchored ? anchor.kind : 'certified' };

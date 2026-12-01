@@ -9,7 +9,7 @@ function remoteCandidate(ctx, candidate) {
 function createCandidate(ctx, request) {
   const { candidate, pr_number: number } = request;
   const tag = candidateRef(request.forecast.combined.tag, number, request.head, request.base, request.tested);
-  requireThat(['certify', 'active'].includes(ctx.config.mode) && request.repository === ctx.repository &&
+  requireThat(['certify', 'active', 'disabled'].includes(ctx.config.mode) && request.repository === ctx.repository &&
     candidate.ref === tag && SHA.test(candidate.commit) && candidate.tree === request.tree &&
     ctx.git('rev-parse', candidate.commit + '^{tree}') === request.tree, 'Invalid immutable candidate coordinates');
   const lookup = () => remoteCandidate(ctx, candidate);

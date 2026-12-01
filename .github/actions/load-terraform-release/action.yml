@@ -22,7 +22,7 @@ runs:
       run: |
         [[ "$ACTION_REF" =~ ^[0-9a-f]{40}$ ]]
         kit="$(cd "$ACTION_DIR/../../../kit" && pwd)"
-        npm ci --prefix "$kit/release" --ignore-scripts --no-audit --no-fund
+        (cd "$kit/release" && npm ci --ignore-scripts --no-audit --no-fund)
         {
           echo "directory=$kit"
           echo "revision=$ACTION_REF"
