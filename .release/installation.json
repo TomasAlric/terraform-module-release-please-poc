@@ -1,0 +1,53 @@
+{
+  "schema": 1,
+  "github": {
+    "server": "https://github.com",
+    "api": "https://api.github.com",
+    "graphql": "https://api.github.com/graphql",
+    "repository": "TomasAlric/terraform-module-release-please-poc"
+  },
+  "branch": "main",
+  "package_path": ".",
+  "changelog_path": "CHANGELOG.md",
+  "tag": {"include_v": true, "component": "", "separator": "-"},
+  "release_files": ["README.md", "versions.tf"],
+  "environment": "release",
+  "mode": "active",
+  "publisher": {"id": 82914085, "login": "TomasAlric"},
+  "kit": {"source": "protected-base"},
+  "policy_version": 4,
+  "ci": {
+    "workflow_id": 431124385,
+    "path": ".github/workflows/ci.yml",
+    "integration_id": 15368,
+    "check": "Terraform certification",
+    "prepare_job": "Release Version Preview & Candidate",
+    "artifact_prefix": "terraform-certification",
+    "comment_author_id": 41898282
+  },
+  "certification": {
+    "adapter": "reference",
+    "terraform_version": "1.6.6",
+    "suite_revision": "reference-1",
+    "allow_retention": false,
+    "policy_paths": [
+      "kit/certification/aggregate-gate.py",
+      "kit/release/context.cjs",
+      "kit/release/engine.cjs",
+      "kit/release/baseline.cjs",
+      "kit/release/preview.cjs",
+      "kit/release/workflow.cjs",
+      "kit/release/package-lock.json",
+      "validation/reference/analyze-plan.py",
+      "validation/reference/consumer-lib.sh",
+      "validation/reference/run.cjs",
+      "validation/reference/run-day0.sh",
+      "validation/reference/run-day2.sh"
+    ],
+    "matrix": [
+      {"id": "contracts", "job": "Terraform Contract Tests", "required": ["contracts"], "parameters": {"provisions": false}},
+      {"id": "fresh", "job": "Fresh Installation Certification", "required": ["fresh_installation", "idempotency"], "parameters": {"provisions": true}},
+      {"id": "upgrade", "job": "Consumer Upgrade & Impact Analysis", "required": ["upgrade", "plan_policy", "critical_preservation", "idempotency"], "parameters": {"provisions": true}}
+    ]
+  }
+}

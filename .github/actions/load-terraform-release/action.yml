@@ -1,0 +1,30 @@
+name: Load Terraform Release Automation
+description: Resolve the exact shared-action revision and install its pinned library.
+outputs:
+  directory:
+    description: Kit directory
+    value: ${{ steps.load.outputs.directory }}
+  revision:
+    description: Exact kit Git revision
+    value: ${{ steps.load.outputs.revision }}
+  repository:
+    description: Shared kit repository
+    value: ${{ steps.load.outputs.repository }}
+runs:
+  using: composite
+  steps:
+    - id: load
+      shell: bash
+      env:
+        ACTION_DIR: ${{ github.action_path }}
+        ACTION_REF: ${{ github.action_ref }}
+        ACTION_REPOSITORY: ${{ github.action_repository }}
+      run: |
+        [[ "$ACTION_REF" =~ ^[0-9a-f]{40}$ ]]
+        kit="$(cd "$ACTION_DIR/../../../kit" && pwd)"
+        npm ci --prefix "$kit/release" --ignore-scripts --no-audit --no-fund
+        {
+          echo "directory=$kit"
+          echo "revision=$ACTION_REF"
+          echo "repository=$ACTION_REPOSITORY"
+        } >> "$GITHUB_OUTPUT"

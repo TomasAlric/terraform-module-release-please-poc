@@ -1,0 +1,7 @@
+{
+  "name": "terraform-release-automation",
+  "private": true,
+  "dependencies": {
+    "release-please": "17.6.0"
+  }
+}
