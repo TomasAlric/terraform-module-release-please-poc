@@ -10,7 +10,8 @@ const { resolveStableBaseline } = require(root + '/release/baseline.cjs');
 const { buildRequest, candidateRef, forecast } = require(root + '/release/preview.cjs');
 const { reconcile } = require(root + '/release/candidate.cjs');
 const { render, upsert } = require(root + '/release/comment.cjs');
-const { expectedTree } = require(root + '/release/engine.cjs');
+const { Snapshot, expectedTree } = require(root + '/release/engine.cjs');
+const { Manifest } = require(root + '/release/node_modules/release-please');
 const { parseStable } = require(root + '/release/inventory.cjs');
 
 const repo = 'example-org/modules-ecs-cluster';
@@ -63,7 +64,7 @@ async function main() {
       allow_retention: false, matrix: [{id: 'cluster', job: 'Cluster', parameters: {provisions: true},
         required: ['contracts','fresh_installation','upgrade','plan_policy','critical_preservation','idempotency','runtime']}] },
   };
-  const ctx = new Context(config);
+  const ctx = new Context(config, { ...process.env, GITHUB_ACTIONS: "false", GH_TOKEN: "" });
   const prs = [], comments = [];
   let published = release;
   let latest = previous;
@@ -168,6 +169,14 @@ async function main() {
   const testedRelease = git('commit-tree', git('rev-parse', remoteHead + '^{tree}'), '-p', advanced, '-p', remoteHead, '-m', 'Synthetic');
   const releaseRequest = await buildRequest(ctx, releasePr, advanced, testedRelease);
   assert.equal(releaseRequest.forecast.combined.tag, 'cluster-v3.9.0');
+  const scm = new Snapshot(ctx, advanced, stableRef, []);
+  scm.pullRequestIterator = async function* () {
+    yield { sha: remoteHead, number: 9, title: releasePr.title, body: releasePr.body,
+      headBranchName: branch, baseBranchName: target, labels: ['autorelease: pending'], files: [] };
+  };
+  const [builtRelease] = await (await Manifest.fromManifest(scm, target)).buildReleases();
+  assert.equal(builtRelease.tag.toString(), releaseRequest.forecast.combined.tag);
+  assert.ok(pending.changes.get('CHANGELOG.md').content.includes(builtRelease.notes.trim()));
   await assert.rejects(() => buildRequest(ctx, {...releasePr, body: releasePr.body + '\nupdated'}, advanced, testedRelease), /differs/);
   await assert.rejects(() => buildRequest(ctx, releasePr, advanced, secondMerge), /differs/);
 

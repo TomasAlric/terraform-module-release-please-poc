@@ -11,7 +11,7 @@ As labels organizam a fila. Use a mensagem de squash para informar o Release Ple
 | `type: enhancement` | `feat:` quando acrescenta capacidade, `perf:` para desempenho |
 | `type: documentation` | `docs:` quando muda apenas a documentação |
 
-A configuração entregue inclui `fix`, `feat` e `perf`. Marque quebras com `!` ou rodapé `BREAKING CHANGE`. A mensagem efetiva pode divergir do PR se o integrador alterar o squash. O acumulado considera os commits efetivamente integrados. [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/)
+A configuração entregue inclui `fix`, `feat` e `perf`. Marque quebras com `!` ou rodapé `BREAKING CHANGE`. A mensagem efetiva pode divergir do PR se o integrador alterar o squash. O gate valida títulos convencionais nos tipos `fix`, `feat`, `perf`, `docs`, `test`, `chore`, `refactor` e `ci`. O acumulado considera os commits efetivamente integrados. [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/)
 
 O comitê usa quinta-feira como rotina de decisão. Examine o changelog, a árvore combinada, o risco de upgrade, os testes e o cleanup. A decisão de merge dos PRs de mudança e do Release PR continua humana. Após aprovação e merge pelo fluxo protegido, o writer publica automaticamente a proposta certificada.
 

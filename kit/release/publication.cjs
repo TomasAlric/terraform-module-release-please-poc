@@ -38,8 +38,8 @@ async function authorize(ctx, tip, selection) {
   if (!['certify', 'active'].includes(mode)) return { enabled: false };
   requireThat(ctx.fetchBranch() === tip, 'Target branch advanced. Use the current target revision.');
   const prs = ctx.repoApi('pulls?state=closed&base=' + encodeURIComponent(ctx.branch) +
-    '&head=' + encodeURIComponent(ctx.repository.split('/')[0] + ':' + ctx.releaseBranch) + '&per_page=100');
-  const pending = prs.filter(pr => pr.merged_at && pr.labels.some(l => l.name === 'autorelease: pending'));
+    '&head=' + encodeURIComponent(ctx.repository.split('/')[0] + ':' + ctx.releaseBranch) + '&per_page=100', { paginate: true });
+  const pending = prs.flat().filter(pr => pr.merged_at && pr.labels.some(l => l.name === 'autorelease: pending'));
   requireThat(pending.length <= 1, 'Multiple merged Release PRs await publication');
   if (!pending.length) {
     resolveStableBaseline(ctx, tip);
