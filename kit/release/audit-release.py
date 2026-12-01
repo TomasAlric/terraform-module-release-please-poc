@@ -11,6 +11,8 @@ import subprocess
 import sys
 from urllib.parse import quote
 
+from verify import github_bytes
+
 
 def require(condition, message):
     if not condition:
@@ -28,7 +30,8 @@ def audit(args):
 
     def api(endpoint, binary=False, asset=False):
         headers = ["-H", "Accept: application/octet-stream"] if asset else []
-        data = subprocess.check_output(["gh", "api", "--hostname", host, *headers, root + endpoint], env=env)
+        data = github_bytes(["gh", "api", "--hostname", host, *headers, root + endpoint], env,
+                            job_log=endpoint.startswith("actions/jobs/") and endpoint.endswith("/logs"))
         return data if binary else json.loads(data)
 
     tag = quote(args.tag, safe="")

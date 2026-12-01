@@ -21,7 +21,7 @@
     "kit/release/preview.cjs": "a65a25d9501164ab39abae0becdbfb122cf118e5",
     "kit/release/publication.cjs": "55cb377c46a2bda6efb7a86983a178c8fad03d96",
     "kit/release/rc.cjs": "b157cb524711780cf48ea2aacda6dadf7a96d12e",
-    "kit/release/verify.py": "9d1be17f0a7a71f43347a288c63768298a70f767",
+    "kit/release/verify.py": "f6901ed1bdec0b79c2b2d39cbc8081aeb6e1d270",
     "kit/release/workflow.cjs": "ef11fecb4946bbb1c22f547521b2cde50e3775b5",
     "release-please-config.json": "86209adf3285b91b9afd480e57394e18b75314d0",
     "validation/reference/analyze-plan.py": "bc20888f858e648c4cfebba22bd52d009e578547",
