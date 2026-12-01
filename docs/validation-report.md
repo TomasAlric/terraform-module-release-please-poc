@@ -6,6 +6,8 @@ Execute `bash validation/check.sh`. A suíte valida os dois exports, recusa conf
 
 Os 19 contratos Terraform usam o módulo `terraform_data`. Os jobs de instalação limpa e upgrade usam fontes Git remotas e verificam o checkout do consumidor, preservação de state, impacto, idempotência e cleanup. O CI da referência preserva o check `Terraform certification`. A certificação hospedada da ativação (run `46586626904`, tentativa `2`) registrou instalação limpa, upgrade e cleanup em Terraform 1.6.6. A verificação leu o artefato `15468460345` pelo ID e confirmou o digest no log do gate. O workflow após o merge (run `46615615219`) autenticou o writer no Environment e terminou sem proposta de release estável.
 
+O dispatch fora de `main` (run `46637587659`) pulou o job `release`. O procedimento de verificação de credencial vazia está no [guia de credenciais](security-hardening.md). Faça o dispatch pelo caller do módulo e confira a etapa de credencial antes de habilitar a publicação.
+
 EKS e ECS dependem dos workflows corporativos, escopos de leitura, Environment, testes reais, recursos autorizados e limpeza. Execute o [guia de integração](corporate-integration-guide.md) no módulo antes de declarar homologação.
 
 ## Histórico
