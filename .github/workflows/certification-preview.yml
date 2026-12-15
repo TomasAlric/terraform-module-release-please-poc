@@ -1,0 +1,60 @@
+name: Draft comment preview
+on:
+  pull_request:
+    branches: [poc/certification-evolution]
+    types: [opened, edited, reopened, synchronize]
+
+permissions: {}
+concurrency:
+  group: draft-comment-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  preview:
+    if: >-
+      github.repository == 'TomasAlric/terraform-module-release-please-poc' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.head_ref == 'poc/certification-comment-demo' &&
+      github.event.pull_request.draft && github.event.pull_request.user.id == 82914085 &&
+      github.actor_id == '82914085'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      body: ${{ steps.render.outputs.body }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - run: npm ci --prefix kit/release --ignore-scripts --no-audit --no-fund
+      - id: render
+        env:
+          TRUSTED_BASE: ${{ github.event.pull_request.base.sha }}
+          KIT_REVISION: ${{ github.event.pull_request.base.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: node experiments/certification-preview/preview.cjs
+
+  comment:
+    needs: preview
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            experiments/certification-preview
+            kit/release
+            .release
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIEW: ${{ needs.preview.outputs.body }}
+        run: node experiments/certification-preview/comment.cjs

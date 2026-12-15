@@ -1,0 +1,79 @@
+name: Certification evolution
+on:
+  push:
+    branches: [poc/certification-evolution]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  regression:
+    name: Terraform ${{ matrix.terraform }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - terraform: "1.6.6"
+            sha256: d117883fd98b960c5d0f012b0d4b21801e1aea985e26949c2d1ebb39af074f00
+          - terraform: "1.17.3"
+            sha256: c020da3e2b9e6ab1484119034bfe4233aa2b1669fc10e2455edded020ccd0510
+    env:
+      TF_IN_AUTOMATION: "1"
+      CHECKPOINT_DISABLE: "1"
+      AWS_EC2_METADATA_DISABLED: "true"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install Terraform
+        env:
+          VERSION: ${{ matrix.terraform }}
+          CHECKSUM: ${{ matrix.sha256 }}
+        run: |
+          mkdir "$RUNNER_TEMP/terraform-bin" "$RUNNER_TEMP/evidence"
+          cd "$RUNNER_TEMP/terraform-bin"
+          archive="terraform_${VERSION}_linux_amd64.zip"
+          curl --fail --silent --show-error --location --retry 3 \
+            "https://releases.hashicorp.com/terraform/${VERSION}/${archive}" \
+            --output "$archive"
+          printf '%s  %s\n' "$CHECKSUM" "$archive" | sha256sum --check
+          unzip -q "$archive"
+          ./terraform version -json | tee "$RUNNER_TEMP/evidence/version.json"
+          echo "$RUNNER_TEMP/terraform-bin" >> "$GITHUB_PATH"
+      - name: Original contracts
+        env:
+          VERSION: ${{ matrix.terraform }}
+        run: |
+          mkdir "$RUNNER_TEMP/contracts"
+          cp -R ./*.tf tests "$RUNNER_TEMP/contracts/"
+          cd "$RUNNER_TEMP/contracts"
+          terraform init -input=false -no-color
+          junit=()
+          if [[ "$VERSION" == "1.17.3" ]]; then
+            junit=("-junit-xml=$RUNNER_TEMP/evidence/contracts.xml")
+          fi
+          terraform test -no-color "${junit[@]}" | tee "$RUNNER_TEMP/evidence/contracts.log"
+          grep -F '19 passed, 0 failed' "$RUNNER_TEMP/evidence/contracts.log"
+      - name: Validate central and module exports, preview and gate regressions
+        if: matrix.terraform == '1.17.3'
+        run: bash validation/check.sh
+      - name: Historical upgrade and adapter selection
+        run: |
+          python3 experiments/dynamic-source/test_adapter.py --output "$RUNNER_TEMP/replay"
+          cp "$RUNNER_TEMP/replay/summary.json" "$RUNNER_TEMP/evidence/"
+          if [[ "${{ matrix.terraform }}" == '1.17.3' ]]; then
+            cp "$RUNNER_TEMP/replay/"{fresh,upgrade}{,.observations}.json "$RUNNER_TEMP/evidence/"
+          fi
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f
+        if: always()
+        with:
+          name: regression-${{ matrix.terraform }}
+          path: ${{ runner.temp }}/evidence/
+          if-no-files-found: error
+          retention-days: 14
