@@ -7,7 +7,78 @@ O Terraform resolve a expressão durante `init`. O experimento usa Terraform
 1.17.3. A sintaxe de source dinâmico está disponível a partir de 1.15.0.
 [Release Terraform 1.15.0][release] · [Documentação de source dinâmico][docs]
 
-## Executar
+## Adapter opt-in para instalação e upgrade
+
+**EVALUATE** para o consumidor compatível. O executor Day 0/Day 2 continua
+padrão. O adapter só participa desta reprodução histórica. Nenhum caminho de
+publicação, política ou versão mínima dos módulos muda.
+
+Na raiz do framework, escolha uma CLI no `PATH` e um diretório de saída novo
+por execução. Requer Linux ou macOS, Bash, Git, jq, curl, Node, Python 3.9+
+e acesso HTTPS público ao GitHub. Os processos Terraform usam backend local
+e apenas `terraform_data`. O teste dispensa tokens.
+
+```sh
+python3 experiments/dynamic-source/test_adapter.py --output "$(mktemp -d)/replay"
+```
+
+| Seleção antes de iniciar | Comportamento |
+| --- | --- |
+| Sem opção explícita | Usar os scripts oficiais |
+| Terraform 1.6.6 | Executar os scripts oficiais, sem interpretar o HCL moderno |
+| Mudança de contrato, nome, endereço ou inputs obrigatórios | Usar a migração revisada do executor legado, com análise do plano. A prova mantém os cenários Fargate e histórico nesse caminho |
+| `consumer=dynamic-sha`, `contract=compatible` e CLI 1.17.3 | Rodar também o [adapter](adapter.py) com o [consumidor comum](consumer/main.tf) por meio de [run.sh](../../kit/adapters/run.sh) |
+
+A [versão 1.15.0][release] introduziu expressões no source. A CLI homologada
+nesta prova é 1.17.3. O valor constante de `ecs_ref` precisa estar disponível
+durante [init][init]. A raiz fixa o repositório e recebe o SHA completo por
+`consumer.auto.tfvars.json`. A troca usa `init -upgrade`, que pode também
+atualizar outros módulos e providers. Antes de um piloto, verificar pins e
+diferenças no lockfile. Fontes consultadas em 15/12/2026.
+
+1. O [teste](test_adapter.py) confere a tag histórica v6.2.1, a release e
+   `certification.json` pelo `validateBaseline` do ECS fixado em `7e2c444`.
+   Usa o par histórico da tabela abaixo para montar um pedido de reprodução.
+   O adapter confere tentativa, origem permitida, commit e tree. Cada
+   instalação confere manifest, origem Git, HEAD, tree e conteúdo limpo.
+2. Greenfield instala a **candidata** em duas raízes novas e valida os
+   contratos defaults e custom. Brownfield cria sua própria baseline estável,
+   confere a idempotência, muda somente `ecs_ref` e mantém diretório e state.
+   O analisador existente lê o JSON do plano salvo. O SHA-256 do binário é
+   conferido antes e depois do apply. Verificam-se a janela de manutenção,
+   o lineage, os cinco endereços e IDs, a idempotência e o inventário vazio.
+3. Compare `summary.json`, `*.observations.json` e `legacy/legacy-day2.json`.
+   O cenário defaults legado também prevê uma atualização e quatro no-ops.
+   O total de sete atualizações cobre três cenários distintos (1 + 4 + 2).
+   O consumidor externo legado valida as mesmas revisões, o lineage e três
+   identidades críticas. O teste compara preservação em cada state isolado.
+
+Antes, os dois casos Day 0 do candidato geravam dois HCL diferentes e
+o [consumidor externo][consumer] escrevia HCL na instalação e no upgrade.
+Agora uma definição cobre três raízes isoladas, com zero reescritas de HCL
+no upgrade. Continuam necessários perfis, contratos, dois inits e a análise
+de plano. Não se inferem ganhos de tempo ou custo.
+
+**Falhas.** Origem desconhecida falha na validação. SHA indisponível exige
+restauração e verificação da baseline com state intacto. Substituição crítica
+e alteração do binário após a análise bloqueiam o apply. Contenção do lock
+no apply ou no primeiro destroy mantém a reprovação mesmo após cleanup
+concluído. Uma falha persistente de cleanup preserva o diretório local para
+recuperação enquanto o runner existir. Evite alternar executores num state
+parcial. Verifique o inventário, resolva a causa e conclua o cleanup pelo
+fluxo responsável antes de reiniciar em uma nova raiz.
+
+**Limite de integração.** [aggregate-gate.py](../../kit/certification/aggregate-gate.py)
+avalia dois cenários em memória. A prova exige rejeição se forem cobrados os
+contratos e runtime ausentes. Ela não produz certificado v4.
+[preview.cjs](../../kit/release/preview.cjs) usa referências publicadas ou de
+candidato no source. O piloto deve conciliar essas identidades com os commits
+instalados e preservar a matriz integral exigida por
+[context.cjs](../../kit/release/context.cjs), incluindo runtime, autenticação
+de evidência e recertificação da árvore combinada do Release PR. O teste de
+lock local não cobre falha parcial em infraestrutura ou backend persistente.
+
+## Executar a prova original
 
 Com Terraform 1.17.3, Git, Bash, jq e Python 3 com acesso público ao GitHub.
 
@@ -72,3 +143,4 @@ executor e o fluxo de publicação existentes.
 [consumer]: https://github.com/TomasAlric/terraform-module-release-please-poc/blob/afd4d182d36f1bef06d1fce4e5c4d56fdf4035f5/external-consumer/run-external-consumer.sh
 [release]: https://github.com/hashicorp/terraform/releases/tag/v1.15.0
 [docs]: https://developer.hashicorp.com/terraform/language/modules/configuration#source-and-version-expressions
+[init]: https://developer.hashicorp.com/terraform/cli/commands/init

@@ -132,8 +132,9 @@ class Consumer:
     def tf(self, command, *args, **options):
         return self.runner.tf(self.directory, command, *args, **options)
 
-    def select(self, ref, desired=2):
-        write_json(self.inputs, {"ecs_ref": ref, "desired_capacity": desired})
+    def select(self, ref, desired=2, *, profile=None, origin_version=STABLE_TAG):
+        write_json(self.inputs, {"ecs_ref": ref, "desired_capacity": desired,
+                                 "profile": profile, "origin_version": origin_version})
         require(digest(self.config.read_bytes()) == self.config_digest, "Consumer HCL changed")
 
     def init(self, *args, **options):
@@ -144,7 +145,8 @@ class Consumer:
         modules = [module for module in installed["Modules"] if module["Key"] == "ecs_cluster"]
         require(len(modules) == 1 and modules[0]["Source"] == revision.source, "Unexpected module source")
         checkout = self.directory / modules[0]["Dir"]
-        require((checkout / ".git").is_dir(), "Expected a standalone Git module checkout")
+        require(checkout.resolve() == self.directory.resolve() / ".terraform/modules/ecs_cluster"
+                and (checkout / ".git").is_dir(), "Expected the consumer's standalone Git module checkout")
         git = self.runner.git
         require(Path(git(checkout, "rev-parse", "--show-toplevel")).resolve() == checkout.resolve(),
                 "Module Git resolved outside its checkout")
@@ -155,7 +157,8 @@ class Consumer:
         }
         require(observed["commit"] == revision.commit and observed["tree"] == revision.tree,
                 "Downloaded commit/tree differs from the pinned source")
-        require(not git(checkout, "status", "--porcelain"), "Downloaded worktree is dirty")
+        require(git(checkout, "config", "--get", "remote.origin.url") == ECS, "Unexpected Git origin")
+        require(not git(checkout, "status", "--porcelain", "--ignored"), "Downloaded worktree is dirty")
         provider_schema = json.loads(self.tf("providers", "schema", "-json"))
         require(set(provider_schema["provider_schemas"]) == {PROVIDER}, "Non-builtin provider found")
         self.tf("validate", "-no-color")
@@ -164,7 +167,9 @@ class Consumer:
     def plan(self, name, *args):
         self.tf("plan", "-input=false", "-no-color", f"-out={name}", *args)
         plan = self.directory / name
+        planned_digest = digest(plan.read_bytes())
         shown = self.tf("show", "-json", name)
+        require(digest(plan.read_bytes()) == planned_digest, "Saved plan changed during JSON export")
         plan_json = self.directory / f"{name}.json"
         plan_json.write_text(shown, encoding="utf-8")
         return plan, plan_json
@@ -176,17 +181,15 @@ class Consumer:
     def idempotent(self):
         self.tf("plan", "-input=false", "-no-color", "-detailed-exitcode")
 
-    def snapshot(self, expected_capacity):
+    def snapshot(self, expected_capacity, *, expected_cluster=None):
         state = read_json(self.state)
         output = state["outputs"]["cluster"]["value"]
-        require(
-            output["name"] == "ecs-consumer-test"
-            and output["architecture"] == "arm64"
-            and output["capacity_provider"] == "EC2"
-            and output["desired_capacity"] == expected_capacity
-            and output["tags"] == {"environment": "test"},
-            "Unexpected consumer cluster output",
-        )
+        expected_cluster = expected_cluster or {
+            "name": "ecs-consumer-test", "architecture": "arm64", "capacity_provider": "EC2",
+            "desired_capacity": expected_capacity, "tags": {"environment": "test"},
+        }
+        require(all(output[key] == value for key, value in expected_cluster.items()),
+                "Unexpected consumer cluster output")
         ids = {}
         for resource in state["resources"]:
             require(resource["type"] == "terraform_data", "Unexpected resource type in state")
@@ -198,8 +201,10 @@ class Consumer:
             ids[address] = resource_id
         require(set(ids) == RESOURCES, "Unexpected resource inventory")
         require(state["lineage"] and state["serial"] > 0, "Expected a populated state")
-        require(state["outputs"]["workload_marker"]["value"]["marker_token"] ==
-                "ecs-external-consumer-marker-v1", "Workload marker changed")
+        marker = state["outputs"]["workload_marker"]["value"]
+        require(marker["marker_token"] == "ecs-external-consumer-marker-v1"
+                and marker["origin_version"] == read_json(self.inputs)["origin_version"]
+                and marker["cluster_name"] == output["name"], "Workload marker changed")
         critical_ids = state["outputs"]["critical_ids"]["value"]
         require(critical_ids == {"cluster_id": ids[CRITICAL[0]], "capacity_provider_id": ids[CRITICAL[1]]},
                 "Critical outputs differ from state IDs")
@@ -221,13 +226,13 @@ class Consumer:
         return remaining
 
 
-def fresh(consumer, revision):
-    consumer.select(revision.commit)
+def fresh(consumer, revision, *, profile=None, expected_cluster=None, origin_version=STABLE_TAG):
+    consumer.select(revision.commit, profile=profile, origin_version=origin_version)
     consumer.init()
     download = consumer.verify(revision)
     plan, _ = consumer.plan("install.tfplan")
     consumer.apply(plan, digest(plan.read_bytes()))
-    state = consumer.snapshot(expected_capacity=2)
+    state = consumer.snapshot(expected_capacity=2, expected_cluster=expected_cluster)
     consumer.idempotent()
     return {
         "result": "PASS",
@@ -241,10 +246,16 @@ def fresh(consumer, revision):
 def analyze(consumer, plan_json, *, outcome, expected):
     impact_path = plan_json.with_suffix(".impact.json")
     critical_options = [argument for address in CRITICAL for argument in ("--critical-address", address)]
-    consumer.runner.command(
-        consumer.directory, sys.executable, str(ANALYZER), "--plan-json", str(plan_json),
-        "--output-json", str(impact_path), *critical_options, expected=outcome,
-    )
+    try:
+        consumer.runner.command(
+            consumer.directory, sys.executable, str(ANALYZER), "--plan-json", str(plan_json),
+            "--output-json", str(impact_path), *critical_options, expected=outcome,
+        )
+    except RuntimeError as exc:
+        # The analyzer writes policy diagnostics to its JSON report, not stdout.
+        if impact_path.exists() and read_json(impact_path).get("violations"):
+            raise RuntimeError(" ".join(read_json(impact_path)["violations"])) from exc
+        raise
     impact = read_json(impact_path)
     require(impact["counts"] == expected, f"Unexpected impact counts: {impact}")
     require({resource["address"] for resource in impact["resources"]} == RESOURCES,
@@ -331,10 +342,10 @@ def upgrade(consumer, output):
     }
 
 
-def historical_upgrade(consumer, output):
-    consumer.select(HISTORICAL_STABLE.commit)
+def historical_upgrade(consumer, output, *, stable=HISTORICAL_STABLE, candidate=HISTORICAL_CANDIDATE):
+    consumer.select(stable.commit, origin_version=stable.commit)
     consumer.init()
-    stable_download = consumer.verify(HISTORICAL_STABLE)
+    stable_download = consumer.verify(stable)
     baseline_plan, _ = consumer.plan("historical-baseline.tfplan")
     consumer.apply(baseline_plan, digest(baseline_plan.read_bytes()))
     consumer.idempotent()
@@ -342,12 +353,21 @@ def historical_upgrade(consumer, output):
     baseline_inputs = read_json(consumer.inputs)
     state_digest = digest(consumer.state.read_bytes())
 
-    consumer.select(HISTORICAL_CANDIDATE.commit)
+    consumer.select(candidate.commit, origin_version=stable.commit)
     candidate_inputs = read_json(consumer.inputs)
-    require({**baseline_inputs, "ecs_ref": HISTORICAL_CANDIDATE.commit} == candidate_inputs,
+    require({**baseline_inputs, "ecs_ref": candidate.commit} == candidate_inputs,
             "The historical upgrade changed inputs other than ecs_ref")
-    consumer.init("-upgrade")
-    candidate_download = consumer.verify(HISTORICAL_CANDIDATE)
+    try:
+        consumer.init("-upgrade")
+        candidate_download = consumer.verify(candidate)
+    except (RuntimeError, OSError, ValueError, KeyError):
+        require(digest(consumer.state.read_bytes()) == state_digest, "Candidate init changed state")
+        write_json(consumer.inputs, baseline_inputs)
+        consumer.init("-upgrade")
+        consumer.verify(stable)
+        consumer.idempotent()
+        require(digest(consumer.state.read_bytes()) == state_digest, "Recovery changed state")
+        raise
     plan, plan_json = consumer.plan("historical-upgrade.tfplan")
     plan_digest = digest(plan.read_bytes())
     impact = analyze(
