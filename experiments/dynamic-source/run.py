@@ -48,6 +48,14 @@ CANDIDATE = Revision(
     "7e2c444168a12fe3a18e28c1f24d67f2723828af",
     "57df42f6b4857e960d8caaa03bf828e85af39dca",
 )
+HISTORICAL_STABLE = Revision(
+    "1c1b16f8d3a75f46632a154a2abda26022aa6b1e",
+    "887d931123bcdd1975991240d53a9df9fab61e8b",
+)
+HISTORICAL_CANDIDATE = Revision(
+    "65cf32dc21790f16a023fcfdf5f31845f2aa39c2",
+    "d0d061ea6408b2f65564937ff20658af8f7e8fcc",
+)
 MISSING_COMMIT = "f" * 40
 LEGACY_CONSUMER = "afd4d182d36f1bef06d1fce4e5c4d56fdf4035f5"
 
@@ -323,33 +331,119 @@ def upgrade(consumer, output):
     }
 
 
-def legacy(runner, directory, output):
+def historical_upgrade(consumer, output):
+    consumer.select(HISTORICAL_STABLE.commit)
+    consumer.init()
+    stable_download = consumer.verify(HISTORICAL_STABLE)
+    baseline_plan, _ = consumer.plan("historical-baseline.tfplan")
+    consumer.apply(baseline_plan, digest(baseline_plan.read_bytes()))
+    consumer.idempotent()
+    before = consumer.snapshot(expected_capacity=2)
+    baseline_inputs = read_json(consumer.inputs)
+    state_digest = digest(consumer.state.read_bytes())
+
+    consumer.select(HISTORICAL_CANDIDATE.commit)
+    candidate_inputs = read_json(consumer.inputs)
+    require({**baseline_inputs, "ecs_ref": HISTORICAL_CANDIDATE.commit} == candidate_inputs,
+            "The historical upgrade changed inputs other than ecs_ref")
+    consumer.init("-upgrade")
+    candidate_download = consumer.verify(HISTORICAL_CANDIDATE)
+    plan, plan_json = consumer.plan("historical-upgrade.tfplan")
+    plan_digest = digest(plan.read_bytes())
+    impact = analyze(
+        consumer, plan_json, outcome=0, expected={"create": 0, "update": 1, "delete": 0, "replace": 0},
+    )
+    require(impact["upgrade_authorization"] == "PASS", "Historical plan was not approved")
+    node_group = "module.ecs_cluster.terraform_data.node_group"
+    planned_change, = (
+        resource["change"] for resource in read_json(plan_json)["resource_changes"]
+        if resource["address"] == node_group
+    )
+    before_input = planned_change["before"]["input"]
+    after_input = planned_change["after"]["input"]
+    window = "sun:03:00-sun:04:00"
+    require(planned_change["actions"] == ["update"]
+            and "maintenance_window" not in before_input
+            and {**before_input, "maintenance_window": window} == after_input,
+            "Expected only the default maintenance window to be added to the node group")
+    require(digest(consumer.state.read_bytes()) == state_digest, "Planning changed the historical state")
+    plan_evidence = output / "historical-upgrade-plan.json"
+    shutil.copyfile(plan_json, plan_evidence)
+    consumer.apply(plan, plan_digest)
+    applied_digest = digest(plan.read_bytes())
+    require(applied_digest == plan_digest, "Historical plan changed during apply")
+    after = consumer.snapshot(expected_capacity=2)
+    require(before["lineage_sha256"] == after["lineage_sha256"], "Historical state lineage changed")
+    require(before["resource_ids_sha256"] == after["resource_ids_sha256"], "Historical resource identities changed")
+    require(after["serial"] > before["serial"], "Historical update did not advance the state serial")
+    applied_root = json.loads(consumer.tf("show", "-json"))["values"]["root_module"]
+    applied_resource, = (
+        resource for module in applied_root["child_modules"] for resource in module["resources"]
+        if resource["address"] == node_group
+    )
+    require(applied_resource["values"]["input"] == after_input,
+            "Applied node group differs from the reviewed plan")
+    consumer.idempotent()
+    return {
+        "result": "PASS",
+        "stable_downloaded": stable_download,
+        "candidate_downloaded": candidate_download,
+        "changed_consumer_fields": ["ecs_ref"],
+        "inputs_before": baseline_inputs,
+        "inputs_after": candidate_inputs,
+        "same_root_hcl_sha256": consumer.config_digest,
+        "same_relative_state_path": consumer.state.name,
+        "state_before": before,
+        "state_after": after,
+        "functional_change": {"address": node_group, "input_before": before_input, "input_after": after_input},
+        "approved_impact": impact,
+        "analyzed_plan_json_sha256": digest(plan_evidence.read_bytes()),
+        "approved_binary_plan_sha256": plan_digest,
+        "applied_binary_plan_sha256": applied_digest,
+        "idempotency_exit_code": 0,
+        "resources_remaining_after_destroy": consumer.destroy(),
+    }
+
+
+def legacy(runner, directory, output, *, stable=STABLE, candidate=CANDIDATE, stable_ref=STABLE_TAG,
+           release_type="PATCH", scripts_directory=None):
     directory.mkdir()
+    output.mkdir(exist_ok=True)
     runner.git(directory, "init", "--quiet")
-    runner.git(directory, "fetch", "--quiet", "--no-tags", "--depth=1", ECS, CANDIDATE.commit)
+    runner.git(directory, "fetch", "--quiet", "--no-tags", "--depth=1", ECS, stable_ref)
+    require(runner.git(directory, "rev-parse", "FETCH_HEAD^{commit}") == stable.commit
+            and runner.git(directory, "rev-parse", "FETCH_HEAD^{tree}") == stable.tree,
+            "Legacy baseline reference does not resolve to the pinned Git object")
+    runner.git(directory, "fetch", "--quiet", "--no-tags", "--depth=1", ECS, candidate.commit)
     runner.git(directory, "checkout", "--quiet", "--detach", "FETCH_HEAD")
-    require(runner.git(directory, "rev-parse", "HEAD") == CANDIDATE.commit, "Wrong legacy checkout")
-    require(runner.git(directory, "rev-parse", "HEAD^{tree}") == CANDIDATE.tree, "Wrong legacy tree")
+    require(runner.git(directory, "rev-parse", "HEAD") == candidate.commit, "Wrong legacy checkout")
+    require(runner.git(directory, "rev-parse", "HEAD^{tree}") == candidate.tree, "Wrong legacy tree")
 
     reports = {}
     for day, extra in (
-        ("day0-stable", (STABLE.commit,)),
-        ("day0-candidate", (CANDIDATE.commit,)),
-        ("day2", (STABLE_TAG, CANDIDATE.commit, "PATCH", "false", "true")),
+        ("day0-stable", (stable.commit,)),
+        ("day0-candidate", (candidate.commit,)),
+        ("day2", (stable_ref, candidate.commit, release_type, "false", "true")),
     ):
         report_path = output / f"legacy-{day}.json"
-        checkout_ref = STABLE.commit if day == "day0-stable" else CANDIDATE.commit
+        checkout_ref = stable.commit if day == "day0-stable" else candidate.commit
         if day in {"day0-stable", "day0-candidate"}:
             runner.git(directory, "fetch", "--quiet", "--no-tags", "--depth=1", ECS, checkout_ref)
             runner.git(directory, "checkout", "--quiet", "--detach", "FETCH_HEAD")
         script = "run-day2.sh" if day == "day2" else "run-day0.sh"
-        runner.command(directory, "bash", f"scripts/certify/{script}", *extra, str(report_path), ECS,
+        runner.command(directory, "bash", str((scripts_directory or directory) / "scripts/certify" / script),
+                       *extra, str(report_path), ECS,
                        log=output / f"legacy-{day}.log")
         report = read_json(report_path)
         require(report["result"] == "PASS" and report["cleanup"] == "PASS", f"Legacy {day} failed")
         reports[day] = report
-    require(reports["day2"]["external_consumer"]["consumer_commit_sha"] == LEGACY_CONSUMER,
+    external = reports["day2"]["external_consumer"]
+    require(external["consumer_commit_sha"] == LEGACY_CONSUMER,
             "Legacy consumer commit changed")
+    require((external["origin_commit_sha"], external["origin_tree_sha"],
+             external["target_commit_sha"], external["target_tree_sha"])
+            == (stable.commit, stable.tree, candidate.commit, candidate.tree),
+            "Legacy consumer installed different Git objects")
     require({scenario["scenario"] for scenario in reports["day2"]["scenarios"]}
             == {"defaults", "fargate_custom", "historical_v6_1_1"}, "Missing historical scenarios")
     return {
@@ -388,7 +482,22 @@ def main():
                         report["dynamic"][scenario] = result
                     finally:
                         consumer.destroy()
+                historical = Consumer(runner, work / "historical-upgrade")
+                try:
+                    report["dynamic"]["historical_source_only_upgrade"] = historical_upgrade(historical, output)
+                finally:
+                    historical.destroy()
             report["legacy"] = legacy(runner, work / "legacy", output)
+            report["legacy_historical"] = legacy(
+                runner, work / "legacy-historical", output / "historical-legacy",
+                stable=HISTORICAL_STABLE, candidate=HISTORICAL_CANDIDATE, stable_ref=HISTORICAL_STABLE.commit,
+                release_type="MINOR", scripts_directory=work / "legacy",
+            )
+            historical_day2 = read_json(output / "historical-legacy/legacy-day2.json")
+            defaults, = (item for item in historical_day2["scenarios"] if item["scenario"] == "defaults")
+            require(defaults["impact"] == {"create": 0, "update": 1, "replace": 0, "delete": 0, "no_op": 4},
+                    "Legacy defaults did not reproduce the source-only impact")
+            report["legacy_historical"]["day2"]["defaults_impact"] = defaults["impact"]
             report["result"] = "PASS"
         except (RuntimeError, OSError, ValueError, KeyError) as exc:
             report["result"] = "FAIL"
