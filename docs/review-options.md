@@ -33,7 +33,7 @@ Consulta às fontes oficiais em 15 de dezembro de 2026. O objetivo é ajudar o C
 
 ## Modelo de parecer
 
-Exemplo escrito por um revisor humano a partir do [diff da janela de manutenção](https://github.com/TomasAlric/abc-modules-ecs-cluster/compare/1c1b16f8d3a75f46632a154a2abda26022aa6b1e...65cf32dc21790f16a023fcfdf5f31845f2aa39c2) e do [run histórico](https://github.com/TomasAlric/terraform-module-release-please-poc/actions/runs/49534531253).
+Modelo ilustrativo para conferência pelo CODEOWNER, baseado no [diff da janela de manutenção](https://github.com/TomasAlric/abc-modules-ecs-cluster/compare/1c1b16f8d3a75f46632a154a2abda26022aa6b1e...65cf32dc21790f16a023fcfdf5f31845f2aa39c2) e no [run histórico](https://github.com/TomasAlric/terraform-module-release-please-poc/actions/runs/49534531253). Ainda falta avaliação humana independente.
 
 > **Mudança observada.** A revisão `65cf32d` acrescenta `maintenance_window` opcional em `variables.tf:96` e a propaga para o grupo de nós em `main.tf:28`.
 >
