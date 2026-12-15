@@ -37,6 +37,7 @@ PY
 (cd "$tmp/shared/kit/release" && npm ci --ignore-scripts --no-audit --no-fund)
 export KIT_ROOT="$tmp/shared/kit"
 node kit/release/tests/brownfield.cjs
+node kit/release/tests/compact-comment.cjs
 node kit/release/tests/integrity.cjs
 node kit/release/tests/recovery.cjs
 python3 kit/release/tests/evidence.py

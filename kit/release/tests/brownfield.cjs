@@ -10,6 +10,7 @@ const { resolveStableBaseline } = require(root + '/release/baseline.cjs');
 const { buildRequest, candidateRef, forecast } = require(root + '/release/preview.cjs');
 const { reconcile } = require(root + '/release/candidate.cjs');
 const { render, upsert } = require(root + '/release/comment.cjs');
+const compact = require(root + '/release/compact-comment.cjs');
 const { Snapshot, expectedTree } = require(root + '/release/engine.cjs');
 const { Manifest } = require(root + '/release/node_modules/release-please');
 const { parseStable } = require(root + '/release/inventory.cjs');
@@ -120,6 +121,9 @@ async function main() {
     const pr = {number: 2, title: message, body: '', head: {ref: 'feature', sha: base}};
     const result = await forecast(ctx, base, stableRef, pr);
     assert.deepEqual([result.view.combined.version, result.view.individual.increment], [expected, increment]);
+    const preview = compact.render(ctx, {stable: stableRef, candidate: {}, forecast: result.view}, 'PENDENTE');
+    assert.ok(preview.includes(expected ? 'previsão cluster-v' + expected : 'nenhuma nova versão prevista'));
+    assert.equal(preview.includes('Mudança incompatível declarada'), increment === 'MAJOR');
   }
 
   const openPr = (number, sha, title) => ({ number, state: 'open', title, body: '', user: publisher,
@@ -151,6 +155,11 @@ async function main() {
   upsert(ctx, {number: 8}, render(ctx, second, 'INVALIDADA', 'Nova base.'));
   assert.equal(comments.length, 2);
   assert.match(comments[0].body, /Acumulado.*MINOR[\s\S]*INVALIDADA/);
+  compact.upsert(ctx, {number: 7}, compact.render(ctx, fixed, 'PENDENTE'));
+  compact.upsert(ctx, {number: 8}, compact.render(ctx, second, 'INVALIDADA'));
+  assert.equal(comments.length, 2);
+  assert.match(comments.find(c => c.issue === 7).body, /Neste PR \*\*PATCH\*\* · Acumulado na base \*\*MINOR/);
+  assert.match(comments.find(c => c.issue === 8).body, /Neste PR \*\*NONE[\s\S]*Invalidada/);
   const changed = await buildRequest(ctx, {...openPr(8, head, 'docs: document outputs'), body: 'Updated body'}, advanced, secondMerge);
   assert.notEqual(changed.metadata_digest, second.metadata_digest);
 
@@ -169,6 +178,7 @@ async function main() {
   const testedRelease = git('commit-tree', git('rev-parse', remoteHead + '^{tree}'), '-p', advanced, '-p', remoteHead, '-m', 'Synthetic');
   const releaseRequest = await buildRequest(ctx, releasePr, advanced, testedRelease);
   assert.equal(releaseRequest.forecast.combined.tag, 'cluster-v3.9.0');
+  assert.match(compact.render(ctx, releaseRequest, 'PENDENTE'), /Release PR · certificação do conteúdo acumulado/);
   const scm = new Snapshot(ctx, advanced, stableRef, []);
   scm.pullRequestIterator = async function* () {
     yield { sha: remoteHead, number: 9, title: releasePr.title, body: releasePr.body,
