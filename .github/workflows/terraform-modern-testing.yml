@@ -1,0 +1,69 @@
+name: Terraform Modern Testing
+on:
+  push:
+    branches: [poc/terraform-modern-testing]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  experiments:
+    name: Terraform ${{ matrix.terraform }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - terraform: "1.6.6"
+            sha256: d117883fd98b960c5d0f012b0d4b21801e1aea985e26949c2d1ebb39af074f00
+          - terraform: "1.17.3"
+            sha256: c020da3e2b9e6ab1484119034bfe4233aa2b1669fc10e2455edded020ccd0510
+    env:
+      TF_IN_AUTOMATION: "1"
+      CHECKPOINT_DISABLE: "1"
+      AWS_EC2_METADATA_DISABLED: "true"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install Terraform
+        env:
+          VERSION: ${{ matrix.terraform }}
+          CHECKSUM: ${{ matrix.sha256 }}
+        run: |
+          mkdir "$RUNNER_TEMP/terraform-bin" "$RUNNER_TEMP/evidence"
+          cd "$RUNNER_TEMP/terraform-bin"
+          archive="terraform_${VERSION}_linux_amd64.zip"
+          curl --fail --silent --show-error --location --retry 3 \
+            "https://releases.hashicorp.com/terraform/${VERSION}/${archive}" \
+            --output "$archive"
+          printf '%s  %s\n' "$CHECKSUM" "$archive" | sha256sum --check
+          unzip -q "$archive"
+          ./terraform version -json | tee "$RUNNER_TEMP/evidence/version.json"
+          echo "$RUNNER_TEMP/terraform-bin" >> "$GITHUB_PATH"
+      - name: Original contract tests
+        run: |
+          terraform init -input=false -no-color | tee "$RUNNER_TEMP/evidence/contracts-init.log"
+          terraform test -no-color | tee "$RUNNER_TEMP/evidence/contracts-test.log"
+      - name: Legacy consumer comparison
+        if: matrix.terraform == '1.6.6'
+        run: python3 experiments/dynamic-source/run.py --legacy-only --output "$RUNNER_TEMP/evidence/dynamic-source"
+      - name: Dynamic module source
+        if: matrix.terraform == '1.17.3'
+        run: python3 experiments/dynamic-source/run.py --output "$RUNNER_TEMP/evidence/dynamic-source"
+      - name: Native shared test state
+        if: ${{ !cancelled() && matrix.terraform == '1.17.3' }}
+        run: python3 validation/modern-testing/state-key/run.py "$RUNNER_TEMP/evidence/state-key"
+      - name: Upload experimental evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: experimental-evidence-${{ matrix.terraform }}
+          path: ${{ runner.temp }}/evidence/
+          if-no-files-found: error
+          retention-days: 14
