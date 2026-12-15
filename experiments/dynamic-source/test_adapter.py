@@ -88,13 +88,15 @@ class FaultRunner(Runner):
         if command == "apply":
             self.apply_count += 1
         if command == "destroy" and self.fault != "cleanup":
-            require(digest(state.read_bytes()) == self.baseline_sha, "Failure altered the baseline state")
+            # Even a broken probe must allow cleanup. Assert this observation afterwards.
+            self.preserved = digest(state.read_bytes()) == self.baseline_sha
         if (command == "apply" and self.apply_count == 2 and self.fault == "apply"
                 or command == "destroy" and self.fault == "cleanup" and not self.failed_destroys):
             if command == "destroy":
                 self.failed_destroys += 1
             with state.open("r+") as lock:
-                fcntl.flock(lock, fcntl.LOCK_EX)
+                # Terraform 1.17.3 uses POSIX F_SETLK. flock(2) is independent on Linux.
+                fcntl.lockf(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 return super().tf(directory, command, *args, **options)
         result = super().tf(directory, command, *args, **options)
         if command == "destroy":
@@ -135,6 +137,8 @@ def check_failures(runner, request, output, jobs):
         reports = read_json(path)
         require(reports[0]["checks"]["upgrade"] == "FAIL" and probe.destroyed,
                 f"{fault} did not fail closed and clean up")
+        if fault != "cleanup":
+            require(probe.preserved, "Failure altered the baseline state")
         expected_count = 2 if fault in ("apply", "cleanup") else 1
         require(probe.apply_count == expected_count, "Unexpected number of apply attempts")
         negative = {**jobs, "upgrade": {"result": "failure", "reports": reports}}
