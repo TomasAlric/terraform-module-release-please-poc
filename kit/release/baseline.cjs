@@ -1,5 +1,11 @@
 // The manifest selects the version. The exact tag and release prove its origin.
-const { ANCHOR, MANIFEST, VERSION, requireThat, sha256 } = require('./context.cjs');
+const { ANCHOR, MANIFEST, VERSION, sha256 } = require('./context.cjs');
+
+class BaselineIntegrityError extends Error {}
+
+function requireThat(condition, message) {
+  if (!condition) throw new BaselineIntegrityError(message);
+}
 
 function releaseAndAsset(ctx, tag) {
   const release = ctx.repoApi('releases/tags/' + encodeURIComponent(tag), { missing: true });
@@ -31,6 +37,16 @@ function validateBaseline(ctx, release, anchor, proof, tag, version, commit, tre
   'No reviewed baseline or matching published certificate');
 }
 
+function releaseTagRecord({ proof, name, notes }) {
+  const digest = sha256(JSON.stringify({ proof, name, notes }));
+  const timestamp = Date.parse(proof.certified_at) / 1000;
+  requireThat(Number.isSafeInteger(timestamp), 'Invalid certification timestamp');
+  const text = 'object ' + proof.merge_commit + '\ntype commit\ntag ' + proof.tag +
+    '\ntagger Terraform Release <release@users.noreply.github.com> ' + timestamp +
+    ' +0000\n\nproposal-sha256 ' + digest + '\n';
+  return { digest, text };
+}
+
 function verifyAnnotation(ctx, ref, commit, release, proof) {
   if ((proof.policy_version || 1) < 3) return null;
   const target = ctx.repoApi('git/tags/' + ref.object.sha);
@@ -57,7 +73,14 @@ function resolveStableBaseline(ctx, base, { historical = false } = {}) {
   const anchored = anchor?.version === version || anchor?.tag === tag;
   const { release, asset } = releaseAndAsset(ctx, tag);
   const bytes = anchored ? null : certificate(ctx, asset);
-  const proof = bytes ? JSON.parse(bytes) : null;
+  let proof = null;
+  if (bytes) {
+    try {
+      proof = JSON.parse(bytes);
+    } catch {
+      throw new BaselineIntegrityError('Malformed stable certificate');
+    }
+  }
   validateBaseline(ctx, release, anchor, proof, tag, version, commit, tree);
   if (anchored && !historical) {
     const latest = ctx.repoApi('releases/latest', { missing: true });
@@ -68,4 +91,4 @@ function resolveStableBaseline(ctx, base, { historical = false } = {}) {
   return { tag, version, commit, tree, release_id: release?.id || null, kind: anchored ? anchor.kind : 'certified' };
 }
 
-module.exports = { resolveStableBaseline, validateBaseline, verifyAnnotation, releaseAndAsset, certificate };
+module.exports = { BaselineIntegrityError, resolveStableBaseline, validateBaseline, verifyAnnotation, releaseTagRecord, releaseAndAsset, certificate };

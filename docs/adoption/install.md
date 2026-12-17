@@ -6,7 +6,7 @@ O comando `python3 kit/export.py central|module --preview --output CAMINHO` list
 
 | Export | Arquivos |
 | --- | --- |
-| `central` | `.github/actions/load-terraform-release/action.yml`, `.github/workflows/terraform-release.yml`, `kit/release/` com biblioteca/lockfile, preview, baseline, inventário, candidato, comentários, verificação, publicação e auditoria, `kit/certification/` e `kit/adapters/run.sh`. |
+| `central` | `.github/actions/load-terraform-release/action.yml`, `.github/workflows/terraform-release.yml`, `kit/release/` com biblioteca/lockfile, preview, baseline, inventário, candidato, comentários, verificação, publicação e auditoria, `kit/certification/`, `kit/adapters/run.sh` e utilitários opcionais de [revisão estruturada](structured-review.md) em `kit/review/`. |
 | `module` | Quatro callers em `.github/workflows/`, `.release/installation.json`, dois adaptadores em `.release/adapters/`, exemplos de âncora e manifest e `release-please-config.json`. O export deixa a revisão central, a identidade e a versão a preencher. |
 
 Fixe cada `uses` central e `kit_revision` no SHA publicado da central. Os nomes exibidos `Terraform CI` e `Terraform Release` correspondem aos gatilhos `workflow_run` dos templates. Ajuste os filtros, os guards e o input `target_branch` ao adotar uma branch diferente. Se o workflow novo ainda estiver sem ID, registre primeiro o arquivo em modo somente leitura pelo fluxo revisado e consulte a API de Actions antes de ativar. Preserve o nome efetivo do check obrigatório e seu ID de integração.
@@ -39,3 +39,13 @@ Revise o diff de conteúdo e o de hashes no mesmo PR. O gate parte da política 
 ## Eventual mudança de nome
 
 Planeje o rename com o owner e com os mantenedores dos consumidores. Inventarie `uses:`, action references, `git::` e URLs de módulos, integrações, webhooks, PAT e escopo do repositório, automações e referências em regras. Identifique que certificados antigos gravam o nome original. Preserve o vínculo às evidências e planeje a atualização dos consumidores antes da data de corte. Revalide os redirects e os pins por SHA, principalmente as referências de Actions. Mantenha o endereço de origem como referência técnica até haver decisão explícita.
+
+## Validação antes da ativação
+
+Rode `bash validation/check.sh` no clone confiável para verificar exports exatos, compatibilidade de configuração, recuperação e proteção da proposta. Use o check hosted de revisão estruturada para o formato JSON do Terraform 1.17. Confira o [guia do módulo consumidor](module-integration.md), a [revisão estruturada](structured-review.md) e o [modelo de transição da publicação](publication-transition.md).
+
+Comece com a revisão fixa em `preview`. O piloto seguinte deve validar a certificação real e o comportamento do writer com as regras existentes. O módulo de observação distingue espera certificada, publicação incompleta e divergência. Habilite o modo ativo somente por decisão da instalação.
+
+### Sequência para instalar ou migrar o writer da candidata
+
+O template atualizado usa `workflow_run` no início da `Terraform CI`. Leia o [procedimento de bootstrap e rollback](candidate-bootstrap.md) antes de instalar os callers em um repositório que já exija o check de certificação. A configuração protegida vincula workflow, check e tentativa. Confira os nomes e IDs efetivos antes de ativar o modo de certificação.
