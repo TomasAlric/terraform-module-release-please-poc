@@ -16,6 +16,7 @@ CENTRAL = (
     "kit/release/baseline.cjs",
     "kit/release/candidate.cjs",
     "kit/release/comment.cjs",
+    "kit/release/compact-comment.cjs",
     "kit/release/context.cjs",
     "kit/release/engine.cjs",
     "kit/release/inventory.cjs",
@@ -29,6 +30,9 @@ CENTRAL = (
     "kit/release/rc.cjs",
     "kit/release/verify.py",
     "kit/release/workflow.cjs",
+    "kit/review/contract-delta.py",
+    "kit/review/plan-summary.py",
+    "kit/review/requirements.txt",
 )
 MODULE = (
     ".github/workflows/candidate.yml",

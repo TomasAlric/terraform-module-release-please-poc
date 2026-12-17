@@ -38,6 +38,7 @@ PY
 export KIT_ROOT="$tmp/shared/kit"
 node kit/release/tests/brownfield.cjs
 node kit/release/tests/integrity.cjs
+node kit/release/tests/compact-comment.cjs
 node kit/release/tests/recovery.cjs
 node --test kit/release/tests/publication-state.cjs
 python3 kit/release/tests/evidence.py
