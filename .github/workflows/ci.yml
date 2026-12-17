@@ -220,3 +220,10 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/structured-review"
           "$RUNNER_TEMP/structured-review/bin/python" -m pip install --only-binary=:all: -r kit/review/requirements.txt
           "$RUNNER_TEMP/structured-review/bin/python" -B kit/review/tests/test_review.py -v
+      - run: npm ci --prefix kit/release --ignore-scripts --no-audit --no-fund
+      - name: Verify publication handling with isolated fixtures
+        env:
+          KIT_ROOT: ${{ github.workspace }}/kit
+        run: |
+          node --test kit/release/tests/publication-state.cjs
+          node kit/release/tests/recovery.cjs

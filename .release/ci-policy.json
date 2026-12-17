@@ -5,7 +5,7 @@
   "blobs": {
     ".github/workflows/candidate.yml": "52d0df389804ea0e20c95e8f818fb3278a8672db",
     ".github/workflows/certification-comment.yml": "7a2eca78c55128c80eea96ad4940faa1d612734d",
-    ".github/workflows/ci.yml": "fba377d340ca85d23f37cb8c47d687e20fd013b8",
+    ".github/workflows/ci.yml": "8bfb0e555fe4bc3f14987800a005bbd9e8672808",
     ".github/workflows/release-please.yml": "b0eafcdf2da94d0967c2d9b4aaba8cfa94e92f65",
     ".github/workflows/terraform-release.yml": "5d6651f1f20ffc85f025f1da545eede5384d816c",
     ".release/installation.json": "8d6134e1a1b5c53b958164881aed7b74fb590ab4",
