@@ -24,6 +24,7 @@ CENTRAL = (
     "kit/release/package-lock.json",
     "kit/release/policy.cjs",
     "kit/release/preview.cjs",
+    "kit/release/publication-state.cjs",
     "kit/release/publication.cjs",
     "kit/release/rc.cjs",
     "kit/release/verify.py",

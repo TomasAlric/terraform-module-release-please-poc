@@ -39,6 +39,7 @@ export KIT_ROOT="$tmp/shared/kit"
 node kit/release/tests/brownfield.cjs
 node kit/release/tests/integrity.cjs
 node kit/release/tests/recovery.cjs
+node --test kit/release/tests/publication-state.cjs
 python3 kit/release/tests/evidence.py
 python3 "$KIT_ROOT/certification/analyze-plan.py" --help >/dev/null
 bash -n "$tmp/module/.release/adapters/eks.sh" "$tmp/module/.release/adapters/ecs.sh"

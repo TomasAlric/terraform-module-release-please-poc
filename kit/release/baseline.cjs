@@ -1,5 +1,11 @@
 // The manifest selects the version. The exact tag and release prove its origin.
-const { ANCHOR, MANIFEST, VERSION, requireThat, sha256 } = require('./context.cjs');
+const { ANCHOR, MANIFEST, VERSION, sha256 } = require('./context.cjs');
+
+class BaselineIntegrityError extends Error {}
+
+function requireThat(condition, message) {
+  if (!condition) throw new BaselineIntegrityError(message);
+}
 
 function releaseAndAsset(ctx, tag) {
   const release = ctx.repoApi('releases/tags/' + encodeURIComponent(tag), { missing: true });
@@ -57,7 +63,14 @@ function resolveStableBaseline(ctx, base, { historical = false } = {}) {
   const anchored = anchor?.version === version || anchor?.tag === tag;
   const { release, asset } = releaseAndAsset(ctx, tag);
   const bytes = anchored ? null : certificate(ctx, asset);
-  const proof = bytes ? JSON.parse(bytes) : null;
+  let proof = null;
+  if (bytes) {
+    try {
+      proof = JSON.parse(bytes);
+    } catch {
+      throw new BaselineIntegrityError('Malformed stable certificate');
+    }
+  }
   validateBaseline(ctx, release, anchor, proof, tag, version, commit, tree);
   if (anchored && !historical) {
     const latest = ctx.repoApi('releases/latest', { missing: true });
@@ -68,4 +81,4 @@ function resolveStableBaseline(ctx, base, { historical = false } = {}) {
   return { tag, version, commit, tree, release_id: release?.id || null, kind: anchored ? anchor.kind : 'certified' };
 }
 
-module.exports = { resolveStableBaseline, validateBaseline, verifyAnnotation, releaseAndAsset, certificate };
+module.exports = { BaselineIntegrityError, resolveStableBaseline, validateBaseline, verifyAnnotation, releaseAndAsset, certificate };
