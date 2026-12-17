@@ -23,3 +23,5 @@ Comece pelo [guia de instalação da central](install.md). Fixe a revisão usada
 ## Aceite do piloto
 
 Faça uma instalação limpa e um upgrade representativo. Inclua um contrato negativo, uma combinação inválida de mudanças e uma recuperação parcial em fixture. Confirme que execução de código de PR, credenciais de certificação e writer estão segregados. Registre os checks com IDs de execução e a configuração corporativa em canais internos. O [laboratório ECS](https://github.com/TomasAlric/containers-modules-ecs-lab/releases/tag/v1.1.0) fornece evidência de cluster vazio. A cobertura com workloads depende do módulo e dos testes de runtime.
+
+O [procedimento de migração da candidata](candidate-bootstrap.md) descreve a separação entre CI de leitura, writer da candidata e writer de release. Na adoção gradual, valide primeiro as fixtures e o modo de preview. A transição para a CI obrigatória exige um writer confiável na branch padrão e uma candidata verificável para cada revisão.

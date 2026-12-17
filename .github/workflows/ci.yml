@@ -225,5 +225,6 @@ jobs:
         env:
           KIT_ROOT: ${{ github.workspace }}/kit
         run: |
-          node --test kit/release/tests/publication-state.cjs
+          node --test kit/release/tests/publication-state.cjs kit/release/tests/candidate-intake.cjs
           node kit/release/tests/recovery.cjs
+          node kit/release/tests/brownfield.cjs

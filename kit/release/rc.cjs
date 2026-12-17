@@ -6,7 +6,7 @@ function remoteCandidate(ctx, candidate) {
   return ctx.git('ls-remote', '--refs', 'origin', ref).split(/\s+/)[0];
 }
 
-function createCandidate(ctx, request) {
+function createCandidateRef(ctx, request) {
   const { candidate, pr_number: number } = request;
   const tag = candidateRef(request.forecast.combined.tag, number, request.head, request.base, request.tested);
   requireThat(['certify', 'active', 'disabled'].includes(ctx.config.mode) && request.repository === ctx.repository &&
@@ -21,6 +21,13 @@ function createCandidate(ctx, request) {
     }
   }
   requireThat(lookup() === candidate.commit, 'Existing candidate tag points to another commit');
+  return tag;
+}
+
+function createCandidate(ctx, request) {
+  const { candidate, pr_number: number } = request;
+  const tag = createCandidateRef(ctx, request);
+  const lookup = () => remoteCandidate(ctx, candidate);
   if (!candidate.prerelease) return ctx.url + '/tree/' + tag;
   const releasePath = 'releases/tags/' + encodeURIComponent(tag);
   let release = ctx.repoApi(releasePath, { missing: true });
@@ -41,4 +48,4 @@ function createCandidate(ctx, request) {
   return release.html_url;
 }
 
-module.exports = { createCandidate, remoteCandidate };
+module.exports = { createCandidate, createCandidateRef, remoteCandidate };

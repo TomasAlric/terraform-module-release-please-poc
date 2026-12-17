@@ -45,3 +45,7 @@ Planeje o rename com o owner e com os mantenedores dos consumidores. Inventarie 
 Rode `bash validation/check.sh` no clone confiável para verificar exports exatos, compatibilidade de configuração, recuperação e proteção da proposta. Use o check hosted de revisão estruturada para o formato JSON do Terraform 1.17. Confira o [guia do módulo consumidor](module-integration.md), a [revisão estruturada](structured-review.md) e o [modelo de transição da publicação](publication-transition.md).
 
 Comece com a revisão fixa em `preview`. O piloto seguinte deve validar a certificação real e o comportamento do writer com as regras existentes. O módulo de observação distingue espera certificada, publicação incompleta e divergência. Habilite o modo ativo somente por decisão da instalação.
+
+### Sequência para instalar ou migrar o writer da candidata
+
+O template atualizado usa `workflow_run` no início da `Terraform CI`. Leia o [procedimento de bootstrap e rollback](candidate-bootstrap.md) antes de instalar os callers em um repositório que já exija o check de certificação. A configuração protegida vincula workflow, check e tentativa. Confira os nomes e IDs efetivos antes de ativar o modo de certificação.

@@ -5,7 +5,8 @@ const { setTimeout: delay } = require('node:timers/promises');
 const { contextAt, metadata, requireThat, loadEvent, SHA, command } = require('./context.cjs');
 const { buildRequest, fetchSynthetic, strictHead, sameRepoPr, cliOutput, forecast } = require('./preview.cjs');
 const { resolveStableBaseline } = require('./baseline.cjs');
-const { createCandidate, remoteCandidate } = require('./rc.cjs');
+const { createCandidateRef, remoteCandidate } = require('./rc.cjs');
+const { readCandidateIntake } = require('./candidate-intake.cjs');
 const { render, upsert } = require('./comment.cjs');
 const { verifiedEvidence } = require('./publication.cjs');
 const { parseConventionalCommits } = require('release-please/build/src/commit');
@@ -38,7 +39,7 @@ function unchanged(ctx, pr, base) {
     ctx.git('ls-remote', 'origin', ctx.branchRef).split(/\s+/)[0] === base;
 }
 
-async function refresh(ctx, pr, base, eventRun, allowCreate = true) {
+async function refresh(ctx, pr, base, eventRun) {
   let request, state, reason, evidence;
   try {
     ctx.git('fetch', '--quiet', '--no-tags', 'origin', pr.head.sha);
@@ -55,7 +56,6 @@ async function refresh(ctx, pr, base, eventRun, allowCreate = true) {
       state = 'PENDENTE';
       reason = 'A instalação está em modo ' + ctx.config.mode + '.';
     } else {
-      if (allowCreate) createCandidate(ctx, request);
       const run = latestRun(ctx, pr);
       evidence = run && runLink(run);
       if (run && run.status === 'completed') {
@@ -84,7 +84,29 @@ async function refresh(ctx, pr, base, eventRun, allowCreate = true) {
     state = 'INVALIDADA';
     reason = 'A certificação precisa de uma revisão de merge e uma baseline publicável. ' + error.message;
   }
-  if (unchanged(ctx, pr, base)) upsert(ctx, pr, render(ctx, request, state, reason, evidence), allowCreate);
+  if (unchanged(ctx, pr, base)) upsert(ctx, pr, render(ctx, request, state, reason, evidence), false);
+}
+
+async function prepareRefFromCI(ctx, event, base) {
+  requireThat(!nonWriting(ctx), 'Preview mode cannot materialize a candidate');
+  const { pr, metadataDigest, run } = readCandidateIntake(ctx, event, base);
+  checkTitle(pr);
+  ctx.git('fetch', '--quiet', '--no-tags', 'origin', pr.head.sha);
+  requireThat(strictHead(ctx, pr.head.sha, base), 'The candidate must include the protected base');
+  const tested = await fetchSynthetic(ctx, pr, base);
+  const request = await buildRequest(ctx, pr, base, tested);
+  const current = readCandidateIntake(ctx, event, base);
+  requireThat(current.metadataDigest === metadataDigest &&
+    (await fetchSynthetic(ctx, current.pr, base, null, 1)) === tested &&
+    unchanged(ctx, pr, base), 'The candidate snapshot changed during intake');
+
+  // Only transport the immutable reference. The release publication workflow owns releases.
+  const ref = createCandidateRef(ctx, request);
+  console.log('Verified candidate for PR #' + pr.number + ' · ' + ref + ' · ' + request.tree);
+  if (unchanged(ctx, pr, base)) {
+    upsert(ctx, pr, render(ctx, request, 'PENDENTE',
+      'Candidata disponível. Aguardando o resultado da certificação.', runLink(run)));
+  }
 }
 
 async function prepare(ctx, event) {
@@ -151,18 +173,13 @@ async function main() {
       notes: pending?.proposal.body.toString() || null }, null, 2));
     return;
   }
-  if (operation === 'prepare-ref') {
-    requireThat(ctx.env.GITHUB_EVENT_NAME === 'pull_request_target', 'Candidate writer must run in pull_request_target');
-    const pr = livePr(ctx, event.pull_request.number);
-    if (pr) await refresh(ctx, pr, base);
-    return;
-  }
+  if (operation === 'prepare-ref') return prepareRefFromCI(ctx, event, base);
   if (operation === 'refresh-open') {
     requireThat(ctx.env.GITHUB_REF === ctx.branchRef && ['push', 'workflow_run', 'workflow_dispatch'].includes(ctx.env.GITHUB_EVENT_NAME),
       'Refresh requires the protected target branch');
     for (const page of ctx.repoApi('pulls?state=open&base=' + encodeURIComponent(ctx.branch) + '&per_page=100', { paginate: true })) {
       for (const pr of page) {
-        if (sameRepoPr(ctx, pr)) await refresh(ctx, pr, base, null, false);
+        if (sameRepoPr(ctx, pr)) await refresh(ctx, pr, base, null);
       }
     }
     return;
@@ -178,7 +195,7 @@ async function main() {
     for (const item of pages.flat()) {
       if (sameRepoPr(ctx, item) && item.head.sha === run.head_sha) {
         const current = latestRun(ctx, item);
-        if (current?.id === run.id && current?.run_attempt === run.run_attempt) await refresh(ctx, item, base, run, false);
+        if (current?.id === run.id && current?.run_attempt === run.run_attempt) await refresh(ctx, item, base, run);
       }
     }
     return;
@@ -186,4 +203,5 @@ async function main() {
   throw Error('Unknown workflow operation');
 }
 
+module.exports = { prepareRefFromCI };
 if (require.main === module) main().catch(error => { console.error(error.message); process.exitCode = 1; });

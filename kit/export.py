@@ -15,6 +15,7 @@ CENTRAL = (
     "kit/release/audit-release.py",
     "kit/release/baseline.cjs",
     "kit/release/candidate.cjs",
+    "kit/release/candidate-intake.cjs",
     "kit/release/comment.cjs",
     "kit/release/compact-comment.cjs",
     "kit/release/context.cjs",

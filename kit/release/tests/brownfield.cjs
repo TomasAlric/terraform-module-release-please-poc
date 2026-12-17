@@ -9,6 +9,7 @@ const { Context } = require(root + '/release/context.cjs');
 const { resolveStableBaseline } = require(root + '/release/baseline.cjs');
 const { buildRequest, candidateRef, forecast } = require(root + '/release/preview.cjs');
 const { reconcile } = require(root + '/release/candidate.cjs');
+const { prepareRefFromCI } = require(root + '/release/workflow.cjs');
 const { render, upsert } = require(root + '/release/comment.cjs');
 const { Snapshot, expectedTree } = require(root + '/release/engine.cjs');
 const { Manifest } = require(root + '/release/node_modules/release-please');
@@ -133,7 +134,49 @@ async function main() {
   assert.equal(first.forecast.individual.increment, 'NONE');
   upsert(ctx, {number: 8}, render(ctx, first, 'APROVADA'));
 
+  // Exercise the new receiver against real synthetic parents and a disposable remote.
+  git('push', 'origin', head + ':refs/heads/feature-8', firstMerge + ':refs/pull/8/merge');
   git('switch', target);
+  const repoId = 35;
+  const candidatePr = { ...openPr(8, head, 'docs: document outputs'), id: 80, draft: false };
+  candidatePr.base.sha = base;
+  candidatePr.base.repo.id = repoId;
+  candidatePr.head.repo.id = repoId;
+  const candidateRun = { id: 60, run_attempt: 1, status: 'in_progress', event: 'pull_request',
+    workflow_id: config.ci.workflow_id, path: config.ci.path, head_sha: head, head_branch: candidatePr.head.ref,
+    repository: { id: repoId }, head_repository: { id: repoId }, pull_requests: [candidatePr] };
+  const intakeEvent = { action: 'in_progress', repository: { id: repoId }, workflow_run: candidateRun };
+  const writer = Object.assign(Object.create(ctx), { env: { ...ctx.env, GITHUB_ACTIONS: 'true',
+    GITHUB_REPOSITORY_ID: String(repoId), GITHUB_EVENT_NAME: 'workflow_run', GITHUB_REF: ctx.branchRef, TRUSTED_BASE: base } });
+  const ref = 'refs/tags/' + first.candidate.ref;
+  let writes = 0, reads = 0, changeMetadata = true;
+  writer.repoApi = (endpoint, options = {}) => {
+    if (endpoint === 'actions/runs/' + candidateRun.id) return candidateRun;
+    if (endpoint.startsWith('actions/workflows/')) return { workflow_runs: [candidateRun] };
+    if (endpoint === 'pulls/8') {
+      reads++;
+      return { ...candidatePr, body: changeMetadata && reads > 1 ? 'edited during revalidation' : '' };
+    }
+    if (endpoint === 'git/refs') {
+      writes++;
+      assert.equal(options.method, 'POST');
+      assert.deepEqual(options.data, { ref, sha: head });
+      git('push', 'origin', head + ':' + ref);
+      return;
+    }
+    return ctx.repoApi(endpoint, options);
+  };
+  await assert.rejects(() => prepareRefFromCI(writer, intakeEvent, base), /snapshot changed/);
+  assert.equal(writes, 0);
+  changeMetadata = false;
+  await prepareRefFromCI(writer, intakeEvent, base);
+  assert.equal(writes, 1);
+  assert.equal(git('ls-remote', '--refs', 'origin', ref).split(/\s+/)[0], head);
+  await prepareRefFromCI(writer, intakeEvent, base);
+  assert.equal(writes, 1, 'existing candidate is not rewritten');
+  git('push', 'origin', ':' + ref);
+  console.log('PASS: protected intake rejects metadata drift and materializes the exact Git candidate without a release');
+
   write('output.tf', '# improvement\n');
   const advanced = commit('feat: add output');
   git('push', 'origin', target);

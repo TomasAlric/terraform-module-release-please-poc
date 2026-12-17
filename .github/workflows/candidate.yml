@@ -1,25 +1,26 @@
 name: Terraform Candidate
 on:
-  pull_request_target:
-    branches: [main]
-    types: [opened, reopened, synchronize, edited, ready_for_review]
   push:
     branches: [main]
   workflow_run:
-    workflows: [Terraform Release]
-    types: [completed]
+    workflows: [Terraform CI, Terraform Release]
+    types: [in_progress, completed]
 permissions: {}
 concurrency:
-  group: terraform-candidate-${{ github.event.pull_request.number || 'target-branch' }}
+  group: terraform-candidate-${{ github.event.workflow_run.id || 'target-branch' }}
   cancel-in-progress: false
 jobs:
   candidate:
     if: >-
-      (github.event_name == 'pull_request_target' && github.event.pull_request.head.repo.full_name == github.repository)
-      || (github.event_name == 'push' && github.ref == 'refs/heads/main')
-      || (github.event_name == 'workflow_run' && github.event.workflow_run.head_branch == 'main' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' ||
+        (github.event_name == 'workflow_run' &&
           github.event.workflow_run.head_repository.full_name == github.repository &&
-          (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch'))
+          ((github.event.workflow_run.name == 'Terraform CI' && github.event.action == 'in_progress' &&
+            github.event.workflow_run.event == 'pull_request') ||
+           (github.event.workflow_run.name == 'Terraform Release' && github.event.action == 'completed' &&
+            github.event.workflow_run.head_branch == 'main' &&
+            (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch')))))
     runs-on: ubuntu-latest
     timeout-minutes: 12
     permissions:
@@ -32,17 +33,18 @@ jobs:
       - name: Checkout protected implementation and configuration
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ github.event.pull_request.base.sha || github.sha }}
+          ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - run: npm ci --prefix kit/release --ignore-scripts --no-audit --no-fund
       - name: Refresh candidate from Git objects
         env:
           GH_TOKEN: ${{ github.token }}
-          TRUSTED_BASE: ${{ github.event.pull_request.base.sha || github.sha }}
-          KIT_REVISION: ${{ github.event.pull_request.base.sha || github.sha }}
+          TRUSTED_BASE: ${{ github.sha }}
+          KIT_REVISION: ${{ github.sha }}
         run: |
-          if [[ "$GITHUB_EVENT_NAME" == pull_request_target ]]; then
+          if [[ "$GITHUB_EVENT_NAME" == workflow_run ]] &&
+             jq -e '.action == "in_progress" and .workflow_run.event == "pull_request"' "$GITHUB_EVENT_PATH" >/dev/null; then
             node kit/release/workflow.cjs prepare-ref
           else
             node kit/release/workflow.cjs refresh-open
