@@ -5,7 +5,7 @@ const { GitHub } = require('release-please');
 const {
   assertWriterContext, contextAt, metadata, MANIFEST, SHA, requireThat, sha256, command,
 } = require('./context.cjs');
-const { resolveStableBaseline, releaseAndAsset, certificate } = require('./baseline.cjs');
+const { resolveStableBaseline, releaseAndAsset, certificate, releaseTagRecord } = require('./baseline.cjs');
 const { buildRequest, cliOutput, forecast, checkParents, sameRepoPr } = require('./preview.cjs');
 const { Snapshot, expectedTree, logger } = require('./engine.cjs');
 const { remoteCandidate } = require('./rc.cjs');
@@ -133,13 +133,8 @@ async function publish(ctx, github, proposal) {
     ctx.jsonAt(tip, MANIFEST)[ctx.config.package_path] === proof.version, 'Authorized release no longer matches the target branch');
   requireThat(remoteCandidate(ctx, proof.release_candidate) === proof.release_candidate.commit, 'Candidate reference diverged after authorization');
 
-  const digest = sha256(JSON.stringify({ proof, name, notes }));
-  const timestamp = Date.parse(proof.certified_at) / 1000;
-  requireThat(Number.isSafeInteger(timestamp), 'Invalid certification timestamp');
-  const tagObject = ctx.gitRaw(['mktag'], { input:
-    'object ' + proof.merge_commit + '\ntype commit\ntag ' + tag + '\n' +
-    'tagger Terraform Release <release@users.noreply.github.com> ' + timestamp + ' +0000\n\nproposal-sha256 ' + digest + '\n',
-  }).trim();
+  const { digest, text } = releaseTagRecord({ proof, name, notes });
+  const tagObject = ctx.gitRaw(['mktag'], { input: text }).trim();
   const readRef = () => ctx.git('ls-remote', 'origin', ref, ref + '^{}');
   const correctRef = () => {
     const remote = readRef().split('\n');

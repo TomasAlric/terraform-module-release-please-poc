@@ -37,6 +37,16 @@ function validateBaseline(ctx, release, anchor, proof, tag, version, commit, tre
   'No reviewed baseline or matching published certificate');
 }
 
+function releaseTagRecord({ proof, name, notes }) {
+  const digest = sha256(JSON.stringify({ proof, name, notes }));
+  const timestamp = Date.parse(proof.certified_at) / 1000;
+  requireThat(Number.isSafeInteger(timestamp), 'Invalid certification timestamp');
+  const text = 'object ' + proof.merge_commit + '\ntype commit\ntag ' + proof.tag +
+    '\ntagger Terraform Release <release@users.noreply.github.com> ' + timestamp +
+    ' +0000\n\nproposal-sha256 ' + digest + '\n';
+  return { digest, text };
+}
+
 function verifyAnnotation(ctx, ref, commit, release, proof) {
   if ((proof.policy_version || 1) < 3) return null;
   const target = ctx.repoApi('git/tags/' + ref.object.sha);
@@ -81,4 +91,4 @@ function resolveStableBaseline(ctx, base, { historical = false } = {}) {
   return { tag, version, commit, tree, release_id: release?.id || null, kind: anchored ? anchor.kind : 'certified' };
 }
 
-module.exports = { BaselineIntegrityError, resolveStableBaseline, validateBaseline, verifyAnnotation, releaseAndAsset, certificate };
+module.exports = { BaselineIntegrityError, resolveStableBaseline, validateBaseline, verifyAnnotation, releaseTagRecord, releaseAndAsset, certificate };

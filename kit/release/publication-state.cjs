@@ -1,6 +1,6 @@
 // Observation only. A caller must never use a state as authorization to write.
-const { ANCHOR, MANIFEST, SHA, VERSION, requireThat, sha256 } = require('./context.cjs');
-const { BaselineIntegrityError, resolveStableBaseline, releaseAndAsset } = require('./baseline.cjs');
+const { ANCHOR, MANIFEST, SHA, VERSION, requireThat } = require('./context.cjs');
+const { BaselineIntegrityError, resolveStableBaseline, releaseAndAsset, releaseTagRecord } = require('./baseline.cjs');
 
 class CertificationEvidenceError extends Error {}
 class PublicationDivergenceError extends Error {}
@@ -21,9 +21,10 @@ function exactTag(ctx, ref, proposal) {
   const { proof, name, notes } = proposal;
   if (ref.object?.type !== 'tag' || !SHA.test(ref.object.sha)) return false;
   const tag = ctx.repoApi('git/tags/' + ref.object.sha);
-  const digest = sha256(JSON.stringify({ proof, name, notes }));
+  const { digest, text } = releaseTagRecord({ proof, name, notes });
   if (tag.tag !== proof.tag || tag.object?.type !== 'commit' || tag.object.sha !== proof.merge_commit ||
     tag.message?.trim() !== 'proposal-sha256 ' + digest) return false;
+  if (ctx.gitRaw(['hash-object', '-t', 'tag', '--stdin'], { input: text }).trim() !== ref.object.sha) return false;
   ctx.git('fetch', '--quiet', '--no-tags', 'origin', 'refs/tags/' + proof.tag);
   return ctx.git('rev-parse', 'FETCH_HEAD') === ref.object.sha &&
     ctx.git('rev-parse', 'FETCH_HEAD^{commit}') === proof.merge_commit;

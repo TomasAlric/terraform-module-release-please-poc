@@ -14,13 +14,14 @@ const prior = { id: 10, tag_name: 'v1.0.0', draft: false, prerelease: false };
 function fixture() {
   const proof = { repository, publisher_id: 1, tag: 'v1.1.0', version: '1.1.0', base, merge_commit: tip,
     certified_tree: tree, candidate_head: head, pull_request: 2, result: 'success', policy_version: 4,
+    certified_at: '2026-01-01T00:00:00Z',
     stable: { tag: prior.tag_name, release_id: prior.id } };
   const proposal = { proof, name: 'v1.1.0', notes: 'Fixture notes' };
   const pr = { number: 2, merged: true, state: 'closed', merge_commit_sha: tip,
     base: { ref: 'main', repo: sameRepo }, head: { ref: releaseBranch, sha: head, repo: sameRepo },
     user: { id: 1 }, merged_by: { id: 2 } };
   const state = { associated: [pr], resolved: tip, parent: base, ref: null, release: null, latest: prior,
-    gitRef: '', certificate: Buffer.from(JSON.stringify(proof)),
+    gitRef: '', canonicalObject: object, certificate: Buffer.from(JSON.stringify(proof)),
     annotation: { tag: proof.tag, object: { type: 'commit', sha: tip },
       message: 'proposal-sha256 ' + sha256(JSON.stringify(proposal)) } };
   const ctx = {
@@ -37,6 +38,11 @@ function fixture() {
       if (path === 'releases/latest') return state.latest;
       if (path === 'releases/assets/30') return state.certificate;
       throw Error('unexpected request: ' + path);
+    },
+    gitRaw(args, opts) {
+      assert.deepEqual(args, ['hash-object', '-t', 'tag', '--stdin']);
+      assert.match(opts.input, /tagger Terraform Release .* 1767225600 \+0000/);
+      return state.canonicalObject;
     },
     git(...args) {
       const [command, arg] = args;
@@ -97,6 +103,9 @@ test('only matching partial publication can be recovered; inconsistent or invali
   f.state.release = null;
   f.tagged();
   assert.equal((await inspectPublication(f.ctx, tip, f.authorize)).state, 'recovery-required', 'tag only');
+  f.state.canonicalObject = 'f'.repeat(40);
+  assert.equal((await inspectPublication(f.ctx, tip, f.authorize)).state, 'divergent', 'different tagged object');
+  f.state.canonicalObject = object;
   f.released([]);
   assert.equal((await inspectPublication(f.ctx, tip, f.authorize)).state, 'recovery-required', 'missing certificate');
   f.state.release.body = 'wrong notes';
